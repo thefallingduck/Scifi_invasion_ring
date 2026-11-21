@@ -19,3 +19,8 @@ from this repo with build command `sh build.sh` and output directory `dist`.
 ## Feedback
 `FEEDBACK_FORM_URL` in `index.html` holds a Google Form pre-filled link with the word
 `VERSION` in the build field; the page swaps in the real build when the Feedback button is clicked.
+
+## Feedback loop
+A daily scheduled Claude task reads new form responses and follows `feedback/TRIAGE.md`.
+It fixes clear bugs, turns rule or balance ideas into questions, logs every response in
+`feedback/LOG.md`, and opens a PR. Nothing goes live until Ben merges.

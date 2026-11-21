@@ -1,0 +1,6 @@
+{
+  "sheet_id": "SHEET_ID_PLACEHOLDER",
+  "rows_processed": 0,
+  "last_row_timestamp": "",
+  "note": "rows_processed counts response rows (not the header) already triaged. Only the feedback triage task edits this file, and only inside its PR."
+}
