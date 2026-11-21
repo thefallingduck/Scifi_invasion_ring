@@ -1,0 +1,2000 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ring-Board Preview</title>
+<script>window.onerror = function (msg, src, line) { window.RINGBOARD_CONFIG_ERROR = msg + " (line " + line + " of this file)"; };</script>
+<script>
+/* =========================================================================
+   RING-BOARD GAME SETTINGS (rules v0.2)
+   -------------------------------------------------------------------------
+   To change the game: open this file in Notepad, edit the values below,
+   save, and reopen the file in your browser. Nothing else needs to change.
+
+   Units: each { ... } line is one unit type. Copy a line to add a new one.
+     name            what the unit is called
+     letter          the letter shown on its marker (1 character)
+     kind            "troop", "glider" or "turret":
+                       troop  = fights on the ground. Attacker troops arrive in
+                                the air and start falling at once.
+                       glider = flies and fights on the upper layer only.
+                       turret = sits on the ground, never moves, and shoots
+                                any enemy unit in the air. Defender only.
+     hp              health (turrets have none: they are destroyed when an
+                     enemy troop moves onto them or lands on them)
+     attackDice      how many d6 it rolls to attack
+     rerollLowest    true = always reroll the lowest attack die once
+     attackModifier  added to the attack total (-2 means subtract 2)
+     destroysOnHit   true = any hit destroys the target outright
+                     (otherwise damage = attack total minus defense total)
+     defenseDice     how many d6 it rolls when attacked
+     move            paths it can move per turn
+     costAttacker    BP for the Attacker to buy it (0 = Attacker can't buy it)
+     costDefender    BP for the Defender to buy it (0 = Defender can't buy it)
+     inGame          true or false: false hides it without deleting it
+
+   Tip: the "Units" section of the start screen edits these without Notepad,
+   and its "Get settings text" button gives you a block to paste back here.
+   Keep the commas and quote marks as they are, or the page won't load.
+   ========================================================================= */
+window.RINGBOARD_CONFIG = {
+  units: [
+    { name: "Troop",            letter: "T", kind: "troop",  hp: 8, attackDice: 2, rerollLowest: false, attackModifier: 0,  destroysOnHit: false, defenseDice: 2, move: 1, costAttacker: 5,  costDefender: 5,  inGame: true },
+    { name: "Glider",           letter: "G", kind: "glider", hp: 4, attackDice: 3, rerollLowest: true,  attackModifier: -2, destroysOnHit: false, defenseDice: 2, move: 2, costAttacker: 10, costDefender: 15, inGame: true },
+    { name: "Energy turret",    letter: "E", kind: "turret", hp: 0, attackDice: 3, rerollLowest: true,  attackModifier: -2, destroysOnHit: false, defenseDice: 0, move: 0, costAttacker: 0,  costDefender: 15, inGame: true },
+    { name: "Mass accelerator", letter: "M", kind: "turret", hp: 0, attackDice: 3, rerollLowest: false, attackModifier: 0,  destroysOnHit: false, defenseDice: 0, move: 0, costAttacker: 0,  costDefender: 20, inGame: true },
+    { name: "Missile launcher", letter: "L", kind: "turret", hp: 0, attackDice: 2, rerollLowest: false, attackModifier: 0,  destroysOnHit: true,  defenseDice: 0, move: 0, costAttacker: 0,  costDefender: 25, inGame: true },
+  ],
+
+  budgets: { attacker: 35, defender: 50 },   // BP for each deployment
+
+  rules: {
+    strategyShifts: 2,    // extra deployments per player; the Attacker must use all of them
+    flankBonus: 1,        // each troop adds this for every OTHER troop attacking the same target
+    recoil: 1,            // HP a troop loses every time it attacks, hit or miss
+    roundsToHold: 2,      // rounds in a row the Attacker must hold Ring 1 to win
+    roundCap: 50,         // the Defender wins if the game reaches this round
+    holdRule: "any",      // "any" = any attacking troop on Ring 1; "control" = and no defenders there
+    holdResets: false,    // false = a round with nobody on Ring 1 pauses the count; true = it resets to 0
+    dropRounds: { orange: 3, yellow: 2, green: 1 },   // rounds a drop takes from each ring
+  },
+};
+</script>
+<script>window.onerror = null;</script>
+<script>
+/* =========================================================================
+   WEBSITE SETTINGS (not game rules)
+   FEEDBACK_FORM_URL: paste the Google Form "Get pre-filled link" URL here,
+   made with the word VERSION typed into the "Build version" question.
+   The page swaps VERSION for the real build when someone clicks Feedback.
+   Leave it "" to hide the Feedback button.
+   RINGBOARD_BUILD is filled in automatically by build.sh on every deploy.
+   ========================================================================= */
+window.FEEDBACK_FORM_URL = "";
+window.RINGBOARD_BUILD = "dev (local file)";
+</script>
+<style>:root {
+  --bg: #15212c; --table: #182633; --panel: #1c2a37; --panel2: #223241; --line: #2e4152;
+  --ink: #e8eef3; --muted: #93a7b8; --faint: #5d7284;
+  --atk: #7cc4ff; --def: #d4b8ff; --hit: #ff7a6b; --ok: #6fd39b;
+  --r1: #e5484d; --r2: #f08a3c; --r3: #f0c94a; --r4: #4fb37e;
+  --font: Bahnschrift, "DIN Alternate", "Segoe UI", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font-family: var(--font); font-size: 15px; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--atk); outline-offset: 2px; }
+
+#app { display: grid; grid-template-rows: auto 1fr; height: 100vh; }
+header { display: flex; align-items: center; gap: 16px; padding: 10px 18px; border-bottom: 1px solid var(--line); }
+header h1 { font-size: 22px; font-weight: 600; font-stretch: condensed; margin: 0; letter-spacing: .01em; }
+header .sub { color: var(--muted); font-size: 13px; }
+header .grow { flex: 1; }
+.btn { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 7px 14px; }
+.btn:hover { border-color: var(--muted); }
+.btn.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); font-weight: 600; }
+.btn.primary:hover { background: #fff; }
+.btn:disabled { opacity: .4; cursor: default; }
+.btn.small { padding: 4px 10px; font-size: 13px; }
+
+main { display: grid; grid-template-columns: minmax(0, 1fr) 360px; min-height: 0; }
+#boardWrap { position: relative; display: flex; align-items: center; justify-content: center; min-height: 0; padding: 12px;
+  background: radial-gradient(circle at 50% 50%, #1d2e3d 0%, var(--table) 55%, var(--bg) 100%); }
+#board { width: 100%; height: 100%; max-height: calc(100vh - 90px); user-select: none; }
+#hoverTip { position: absolute; left: 16px; bottom: 14px; font-size: 13px; color: var(--muted); pointer-events: none; }
+#banner { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); padding: 8px 18px; border-radius: 999px;
+  background: rgba(21, 33, 44, .9); border: 1px solid var(--line); font-size: 15px; opacity: 0; transition: opacity .25s; pointer-events: none; white-space: nowrap; }
+#banner.show { opacity: 1; }
+
+aside { border-left: 1px solid var(--line); background: var(--panel); overflow-y: auto; display: flex; flex-direction: column; }
+.sect { padding: 14px 18px; border-bottom: 1px solid var(--line); }
+.sect h2 { font-size: 13px; font-weight: 500; color: var(--muted); margin: 0 0 8px; }
+.turnline { font-size: 26px; font-weight: 600; font-stretch: condensed; line-height: 1.1; }
+.turnline .who { display: block; font-size: 15px; font-weight: 400; color: var(--muted); margin-top: 4px; font-stretch: normal; }
+.sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: 1px; margin-right: 6px; }
+.sw.A { background: var(--atk); border-radius: 50%; } .sw.D { background: var(--def); }
+.pips { display: flex; gap: 6px; margin-top: 10px; align-items: center; font-size: 13px; color: var(--muted); }
+.pip { width: 22px; height: 8px; border-radius: 2px; background: var(--line); }
+.pip.on { background: var(--r1); }
+.forces { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.force { background: var(--panel2); border-radius: 6px; padding: 8px 10px; }
+.force b { font-size: 22px; font-weight: 600; display: block; font-variant-numeric: tabular-nums; }
+.force span { font-size: 13px; color: var(--muted); }
+.hpbar { height: 4px; background: var(--line); border-radius: 2px; margin-top: 6px; overflow: hidden; }
+.hpbar i { display: block; height: 100%; }
+.hint { color: var(--muted); font-size: 14px; line-height: 1.45; margin: 0 0 10px; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.kbd { font-size: 12px; color: var(--faint); margin-top: 8px; }
+
+.types { display: grid; gap: 6px; margin-bottom: 10px; }
+.type { display: grid; grid-template-columns: 1fr auto; text-align: left; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+.type.sel { border-color: var(--ink); }
+.type small { grid-column: 1 / -1; color: var(--muted); font-size: 12px; }
+.budget { font-size: 14px; margin-bottom: 8px; font-variant-numeric: tabular-nums; }
+
+.inspect dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 0; font-size: 14px; }
+.inspect dt { color: var(--muted); }
+.inspect dd { margin: 0; font-variant-numeric: tabular-nums; }
+
+#log { flex: 1; min-height: 160px; font-size: 13px; line-height: 1.45; }
+#log .entries { display: flex; flex-direction: column-reverse; }
+#log p { margin: 0 0 4px; color: #c5d2dc; }
+#log p.rnd { color: var(--ink); font-weight: 600; margin-top: 8px; }
+#log .A { color: var(--atk); } #log .D { color: var(--def); }
+#log .hit { color: var(--hit); } #log .muted { color: var(--faint); } #log .good { color: var(--ok); }
+
+/* board */
+.edge { stroke-width: .05; stroke-linecap: round; }
+.edge.cross { stroke: #415769; }
+.node { stroke-width: .045; cursor: pointer; transition: fill .15s; }
+.nodeHit { fill: transparent; cursor: pointer; }
+.hl-reach { fill: none; stroke: var(--ink); stroke-width: .05; stroke-dasharray: .1 .07; pointer-events: none; }
+.hl-place { fill: rgba(232, 238, 243, .18); stroke: var(--ink); stroke-width: .03; pointer-events: none; }
+.hl-target { fill: none; stroke: var(--hit); stroke-width: .07; pointer-events: none; }
+.hl-sel { fill: none; stroke: #fff; stroke-width: .06; pointer-events: none; }
+.unit { transition: transform .45s cubic-bezier(.4, 0, .2, 1); cursor: pointer; }
+.unit .body.A { fill: var(--atk); } .unit .body.D { fill: var(--def); }
+.unit .glyph { font-size: .2px; font-weight: 700; text-anchor: middle; dominant-baseline: central; fill: #12202c; pointer-events: none; }
+.unit .hpbg { fill: none; stroke: rgba(0,0,0,.45); stroke-width: .05; }
+.unit .hp { fill: none; stroke-width: .05; stroke-linecap: round; transition: stroke-dasharray .4s; }
+.unit.done { opacity: .55; }
+.ord-move { stroke-width: .045; fill: none; stroke-dasharray: .12 .08; pointer-events: none; }
+.ord-move.A { stroke: var(--atk); } .ord-move.D { stroke: var(--def); }
+.ord-atk { stroke: var(--hit); stroke-width: .06; pointer-events: none; }
+.flank { font-size: .19px; fill: var(--hit); font-weight: 700; text-anchor: middle; pointer-events: none; }
+.float { font-size: .3px; font-weight: 700; text-anchor: middle; pointer-events: none; animation: rise 1.1s ease-out forwards; paint-order: stroke; stroke: #15212c; stroke-width: .06; }
+.float.hit { fill: var(--hit); } .float.miss { fill: var(--muted); font-size: .22px; } .float.recoil { fill: #ffb3a8; font-size: .2px; }
+.flash { stroke: var(--hit); stroke-width: .09; stroke-linecap: round; animation: flash .7s ease-out forwards; pointer-events: none; }
+.ghost { animation: fade .8s ease-out forwards; pointer-events: none; }
+@keyframes rise { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(-.55px); } }
+@keyframes flash { from { opacity: 1; } to { opacity: 0; } }
+@keyframes fade { 0% { opacity: 1; } 100% { opacity: 0; transform: scale(1.6); } }
+.holeText { font-size: .2px; fill: var(--muted); text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.holeArc { fill: none; stroke-width: .08; }
+
+/* modals */
+.modal { position: fixed; inset: 0; background: rgba(10, 16, 22, .72); display: none; align-items: center; justify-content: center; padding: 16px; z-index: 10; }
+.modal.open { display: flex; }
+.dialog { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; width: min(640px, 100%); max-height: calc(100vh - 32px); overflow-y: auto; padding: 24px 26px; }
+.dialog h2 { font-size: 28px; font-weight: 600; font-stretch: condensed; margin: 0 0 6px; }
+.dialog h3 { font-size: 16px; font-weight: 600; margin: 20px 0 8px; }
+.dialog p, .dialog li { color: #c5d2dc; line-height: 1.5; }
+.dialog .lede { color: var(--muted); margin: 0 0 18px; max-width: 60ch; }
+.modes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.mode { text-align: left; background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+.mode b { display: block; font-weight: 600; margin-bottom: 2px; }
+.mode span { color: var(--muted); font-size: 13px; }
+.mode.sel { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.fields { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; }
+.fields label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.fields input, .fields select { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; color: var(--ink); }
+.check { display: flex; gap: 8px; align-items: center; font-size: 14px; margin-top: 12px; }
+details { margin-top: 14px; }
+summary { cursor: pointer; color: var(--muted); font-size: 14px; }
+details .fields { margin-top: 10px; }
+.actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 22px; }
+.winner { font-size: 40px; }
+.unitTable { overflow-x: auto; margin: 0 -4px; }
+.unitTable table { border-collapse: collapse; font-size: 13px; min-width: 100%; }
+.unitTable th { text-align: left; font-weight: 500; color: var(--muted); padding: 4px; white-space: nowrap; }
+.unitTable td { padding: 3px 4px; }
+.unitTable input, .unitTable select { background: var(--bg); border: 1px solid var(--line); border-radius: 5px; padding: 5px 6px; color: var(--ink); width: 100%; }
+.unitTable input[type=number] { width: 58px; }
+.unitTable input.name { width: 110px; } .unitTable input.letter { width: 36px; text-align: center; }
+.unitTable input[type=checkbox] { width: auto; }
+#exportText { width: 100%; height: 300px; background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 6px;
+  padding: 10px; font: 12px/1.45 Consolas, "Cascadia Mono", monospace; white-space: pre; resize: vertical; }
+.type:disabled { opacity: .45; cursor: default; }
+.type .muted { color: var(--muted); font-weight: 400; }
+.dialog { width: min(840px, 100%); }
+.unitTable select { min-width: 118px; }
+.stats { display: grid; grid-template-columns: 1fr auto auto; gap: 4px 18px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.stats div:nth-child(3n+1) { color: var(--muted); }
+
+@media (max-width: 900px) {
+  main { grid-template-columns: 1fr; grid-template-rows: auto auto; }
+  #app { height: auto; min-height: 100vh; }
+  #board { max-height: 92vw; }
+  aside { border-left: 0; border-top: 1px solid var(--line); }
+  .modes, .fields { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .unit, .unit .hp { transition: none; }
+  .float, .flash, .ghost { animation-duration: .01s; }
+}
+
+/* v0.2: two layers */
+.sky { fill: #1c3346; fill-opacity: .55; stroke: #2e4d66; stroke-width: .04; }
+.ground { fill: #1a2630; fill-opacity: .7; stroke: #2e4152; stroke-width: .04; }
+.layerTitle { font-size: .42px; font-weight: 600; text-anchor: middle; fill: var(--muted); }
+.noRing { fill: none; stroke: rgba(255,255,255,.12); stroke-width: .04; stroke-dasharray: .12 .1; }
+.hole { fill: #101a23; stroke: rgba(229,72,77,.35); stroke-width: .03; }
+.shadow { fill: rgba(124,196,255,.1); stroke: var(--atk); stroke-width: .045; stroke-dasharray: .09 .07; pointer-events: none; }
+.shadow.planned { stroke-opacity: .55; }
+.shadowText { font-size: .2px; font-weight: 700; text-anchor: middle; dominant-baseline: central; fill: var(--atk); pointer-events: none; }
+.hl-drop { fill: none; stroke: #f0c94a; stroke-width: .07; pointer-events: none; }
+.crosshair { fill: none; stroke: var(--hit); stroke-width: .045; pointer-events: none; }
+.unit .body.turret { stroke: #15212c; stroke-width: .03; }
+.unit.falling .body { stroke: var(--ink); stroke-width: .04; stroke-dasharray: .07 .05; }
+.dropBadge circle { fill: #f0c94a; stroke: #15212c; stroke-width: .02; }
+.dropBadge text { font-size: .19px; font-weight: 700; text-anchor: middle; dominant-baseline: central; fill: #15212c; }
+.flash.turretShot { stroke: #ffb3a8; stroke-width: .05; stroke-dasharray: .14 .1; }
+.ghost.crush { animation-duration: 1s; }
+.unitTable td.c { text-align: center; }
+.unitTable input.attackModifier { width: 64px; }
+#board.stacked { max-height: none; }
+.force .line { display: block; }
+@media (max-width: 900px) {
+  #board.stacked { width: 100%; height: auto; max-height: none; }
+  #boardWrap { padding: 8px 4px; }
+  #log { max-height: 50vh; overflow-y: auto; flex: none; }
+}
+.planned { opacity: .55; pointer-events: none; }
+.planned .body { stroke: var(--ink); stroke-width: .035; stroke-dasharray: .06 .05; }
+.planNote { font-size: .3px; text-anchor: middle; fill: var(--muted); font-style: italic; pointer-events: none; }
+.force .line.plan { color: var(--r3); }
+#handoff .dialog { width: min(480px, 100%); text-align: left; }
+#app { grid-template-rows: auto 1fr auto; }
+#board { max-height: calc(100vh - 124px); }
+#siteFooter { display: flex; align-items: center; gap: 10px; padding: 6px 18px; border-top: 1px solid var(--line); font-size: 12px; color: var(--faint); }
+#siteFooter .linkish { background: none; border: 0; padding: 0; color: var(--muted); text-decoration: underline; font-size: 12px; }
+#feedbackBtn { position: fixed; right: 16px; bottom: 40px; z-index: 20; background: var(--r3); color: var(--bg); border: 0; border-radius: 999px; padding: 8px 16px; font-weight: 600; box-shadow: 0 2px 10px rgba(0,0,0,.4); }
+#feedbackBtn[hidden] { display: none; }
+#changelogBody h3:first-child { margin-top: 0; }
+@media (max-width: 900px) { #board { max-height: 92vw; } #feedbackBtn { bottom: 16px; } }
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>Ring-Board</h1>
+    <span class="sub">Prototype preview</span>
+    <span class="grow"></span>
+    <button class="btn" id="rulesBtn">How to play</button>
+    <button class="btn" id="newGame">New game</button>
+  </header>
+  <main>
+    <section id="boardWrap">
+      <svg id="board" role="img" aria-label="Game board: an upper air layer and a lower ground layer, each a set of rings around a center"></svg>
+      <div id="banner" role="status"></div>
+      <div id="hoverTip"></div>
+    </section>
+    <aside id="panel" aria-live="polite"></aside>
+  </main>
+  <footer id="siteFooter">
+    <span>Build <span id="buildVer"></span></span>
+    <button class="linkish" id="changelogBtn">What's new</button>
+  </footer>
+</div>
+<button id="feedbackBtn" hidden>Feedback</button>
+<div class="modal" id="changelog"><div class="dialog" role="dialog" aria-label="What's new">
+  <h2>What's new</h2>
+  <p class="lede">Build <span class="buildVer2"></span></p>
+  <div id="changelogBody"><p class="hint">Loading...</p></div>
+  <div class="actions"><button class="btn primary" data-close>Close</button></div>
+</div></div>
+
+<div class="modal" id="menu"><div class="dialog" role="dialog" aria-label="New game"></div></div>
+<div class="modal" id="exportBox"><div class="dialog" role="dialog" aria-label="Settings text"></div></div>
+<div class="modal" id="handoff"><div class="dialog" role="dialog" aria-label="Pass the screen"></div></div>
+<div class="modal" id="over"><div class="dialog" role="dialog" aria-label="Game over"></div></div>
+<div class="modal" id="rules"><div class="dialog" role="dialog" aria-label="How to play">
+  <h2>How to play</h2>
+  <p class="lede">An air assault on a ring-shaped battlefield. The Attacker parachutes troops from an upper layer onto the board below. The Defender holds the ground and shoots at anything in the air. Both sides plan their deployments in secret.</p>
+  <h3>The board</h3>
+  <p>Two layers sit one above the other. The lower layer (right, or bottom on a narrow screen) has all four rings, including the red Ring 1 objective. The upper layer has only the orange, yellow and green rings. Each upper node sits directly above the lower node with the same name. Units only ever move down.</p>
+  <h3>Winning</h3>
+  <ul>
+    <li><b>Attacker:</b> the hold count goes up at the end of every round with an attacking troop on the red Ring 1. The Attacker wins when it reaches 2. Any troop counts, and a round with nobody there pauses the count instead of resetting it.</li>
+    <li><b>Defender:</b> destroy every attacking unit after the Attacker has used all its Strategy Shifts and has nothing on the way, or reach round 50.</li>
+  </ul>
+  <h3>Secret deployments</h3>
+  <p>Every deployment is planned in secret and arrives at the start of the next round. Plans from both sides are revealed at the same moment. Before round 1, both players plan their opening deployment without seeing the other's. After that, a player can plan reinforcements during their own phase, and each one uses a Strategy Shift. Each deployment gives the Attacker 35 BP and the Defender 50 BP. Each player has 2 Strategy Shifts. The Attacker must use both, and the Defender may skip theirs.</p>
+  <p>The Attacker places troops and gliders anywhere on the upper layer. The Defender places troops and turrets on the lower layer, and gliders on the upper layer. If both sides pick the same node, the Defender gets it. A bumped unit's BP carries over to that side's next deployment.</p>
+  <h3>Rounds</h3>
+  <ol>
+    <li><b>Landing.</b> Troops that have finished falling land on the node directly below. Whatever is there is destroyed, friend or enemy.</li>
+    <li><b>Arrivals.</b> Planned deployments appear. Attacker troops start falling at once: 3 rounds from orange, 2 from yellow, 1 from green. Falling troops can't move or act, and can be shot every round.</li>
+    <li><b>Attacker phase.</b> Ground troops and gliders each move or attack.</li>
+    <li><b>Defender phase.</b> Troops and gliders move or attack, and each turret fires once at any Attacker unit in the air.</li>
+  </ol>
+  <h3>Combat</h3>
+  <ul>
+    <li>Every roll is a contest of totals. The attacker hits only with a strictly higher total, and the damage is the difference: 9 against 4 deals 5.</li>
+    <li><b>Troops</b> roll 2d6 against 2d6. Every troop attack costs the attacker 1 HP, hit or miss.</li>
+    <li><b>Flanking:</b> when several troops attack the same target in one phase, each adds +1 for every other troop in on the attack.</li>
+    <li><b>Gliders</b> attack like energy turrets and defend with 2d6. They fight only in the air, with no recoil and no flanking.</li>
+    <li><b>Energy turret:</b> 3d6, always reroll the lowest die, then subtract 2. <b>Mass accelerator:</b> 3d6. <b>Missile launcher:</b> 2d6, and any hit destroys the target.</li>
+    <li><b>Turrets</b> have no health. An enemy troop that moves onto a turret, or lands on it, destroys it. Turrets block movement.</li>
+  </ul>
+  <h3>Reading the board</h3>
+  <ul>
+    <li>Blue markers are the Attacker and lilac markers are the Defender. Circles and squares are troops, triangles are gliders, hexagons are turrets. The letter is the unit type, and the ring around each marker is its health.</li>
+    <li>A falling troop has a countdown badge, and a dashed circle on the ground marks where it will land.</li>
+    <li>See-through markers are a secret plan. Only the side that made it can see them.</li>
+    <li>Hover over a node for its name and drop time. Select a unit and hover over an enemy to see your odds.</li>
+  </ul>
+  <p class="hint">This is a prototype. Numbers and AI behavior are still being balanced.</p>
+  <div class="actions"><button class="btn primary" data-close>Close</button></div>
+</div></div>
+
+<script>/* Ring-Board v0.2 engine: two-layer board, drops, turrets, gliders, Strategy Shifts, AI. Pure logic, no DOM. */
+(function (root) {
+'use strict';
+
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/* ---------- configuration ---------- */
+/* Built-in fallback; the HTML file's RINGBOARD_CONFIG block normally replaces it. */
+const FALLBACK_FILE_CONFIG = {
+  units: [
+    { name: 'Troop', letter: 'T', kind: 'troop', hp: 8, attackDice: 2, rerollLowest: false, attackModifier: 0, destroysOnHit: false, defenseDice: 2, move: 1, costAttacker: 5, costDefender: 5, inGame: true },
+    { name: 'Glider', letter: 'G', kind: 'glider', hp: 4, attackDice: 3, rerollLowest: true, attackModifier: -2, destroysOnHit: false, defenseDice: 2, move: 2, costAttacker: 10, costDefender: 15, inGame: true },
+    { name: 'Energy turret', letter: 'E', kind: 'turret', hp: 0, attackDice: 3, rerollLowest: true, attackModifier: -2, destroysOnHit: false, defenseDice: 0, move: 0, costAttacker: 0, costDefender: 15, inGame: true },
+    { name: 'Mass accelerator', letter: 'M', kind: 'turret', hp: 0, attackDice: 3, rerollLowest: false, attackModifier: 0, destroysOnHit: false, defenseDice: 0, move: 0, costAttacker: 0, costDefender: 20, inGame: true },
+    { name: 'Missile launcher', letter: 'L', kind: 'turret', hp: 0, attackDice: 2, rerollLowest: false, attackModifier: 0, destroysOnHit: true, defenseDice: 0, move: 0, costAttacker: 0, costDefender: 25, inGame: true },
+  ],
+  budgets: { attacker: 35, defender: 50 },
+  rules: { strategyShifts: 2, flankBonus: 1, recoil: 1, roundsToHold: 2, roundCap: 50, holdRule: 'any', holdResets: false,
+    dropRounds: { orange: 3, yellow: 2, green: 1 } },
+};
+
+/* AI tuning knobs (exported so tests can try alternatives). */
+const AI = { turretRings: [2, 3], minTroops: 6, shiftAt: 1.01, attackerShiftTroops: 99, turretPick: 'value', turretWeights: [[0, 3], [1, 1]] }; // under margin damage, turrets cost the Defender games; the AI still buys one now and then
+
+const RINGS = [8, 8, 16, 24];
+const RING_OFFSETS = [0, 0.5, 0.5, 0];
+const RING_COLOR_NAMES = ['red', 'orange', 'yellow', 'green'];
+const KINDS = ['troop', 'glider', 'turret'];
+
+const num = (v, d, lo, hi) => { v = Math.round(Number(v)); if (!isFinite(v)) v = d; return Math.min(hi ?? Infinity, Math.max(lo ?? -Infinity, v)); };
+
+/** Turn the human-friendly settings block into the engine config. Bad values are clamped, not fatal. */
+function makeConfig(fc) {
+  fc = fc || FALLBACK_FILE_CONFIG;
+  const rules = Object.assign({}, FALLBACK_FILE_CONFIG.rules, fc.rules || {});
+  const drops = Object.assign({}, FALLBACK_FILE_CONFIG.rules.dropRounds, rules.dropRounds || {});
+  const budgets = Object.assign({}, FALLBACK_FILE_CONFIG.budgets, fc.budgets || {});
+  const unitTypes = {};
+  (fc.units || []).forEach((u, i) => {
+    if (u.inGame === false) return;
+    const kind = KINDS.includes(String(u.kind).toLowerCase()) ? String(u.kind).toLowerCase() : 'troop';
+    const name = String(u.name || `Unit ${i + 1}`).slice(0, 24);
+    const t = {
+      key: 'u' + i, name, kind, letter: String(u.letter || name[0] || '?').slice(0, 1).toUpperCase(),
+      hp: kind === 'turret' ? 0 : num(u.hp, 8, 1, 99),
+      atk: { n: num(u.attackDice, 2, 1, 6), reroll: !!u.rerollLowest, mod: num(u.attackModifier, 0, -20, 20), kill: !!u.destroysOnHit },
+      def: kind === 'turret' ? 0 : num(u.defenseDice, 2, 1, 6),
+      move: kind === 'turret' ? 0 : num(u.move, 1, 1, 6),
+      cost: { A: kind === 'turret' ? 0 : num(u.costAttacker, 0, 0), D: num(u.costDefender, 0, 0) },
+    };
+    unitTypes[t.key] = t;
+  });
+  return {
+    unitTypes,
+    budgets: { A: num(budgets.attacker, 35, 0), D: num(budgets.defender, 50, 0) },
+    shifts: num(rules.strategyShifts, 2, 0, 9),
+    flankBonus: num(rules.flankBonus, 1, 0), recoil: num(rules.recoil, 1, 0),
+    winStreak: num(rules.roundsToHold, 2, 1), roundCap: num(rules.roundCap, 50, 1),
+    holdRule: rules.holdRule === 'control' ? 'control' : 'any', holdResets: rules.holdResets === true,
+    dropRounds: { 2: num(drops.orange, 3, 1, 9), 3: num(drops.yellow, 2, 1, 9), 4: num(drops.green, 1, 1, 9) },
+  };
+}
+const typesFor = (cfg, side) => Object.values(cfg.unitTypes).filter(t => t.cost[side] > 0);
+const DEFAULT_CONFIG = makeConfig(typeof window !== 'undefined' && window.RINGBOARD_CONFIG);
+
+/* ---------- dice ---------- */
+function describeAtk(a) {
+  let s = `${a.n}d6`;
+  if (a.reroll) s += ', reroll lowest';
+  if (a.mod) s += a.mod > 0 ? `, +${a.mod}` : `, −${-a.mod}`;
+  if (a.kill) s += ', any hit destroys';
+  return s;
+}
+function sumDist(n) { let d = new Map([[0, 1]]); for (let i = 0; i < n; i++) { const nx = new Map(); for (const [k, p] of d) for (let f = 1; f <= 6; f++) nx.set(k + f, (nx.get(k + f) || 0) + p / 6); d = nx; } return d; }
+function atkDist(a) {
+  if (!a.reroll) { const d = new Map(); for (const [k, p] of sumDist(a.n)) d.set(k + a.mod, p); return d; }
+  // enumerate n dice, replace the lowest with a fresh die
+  const d = new Map(), rec = (left, arr) => {
+    if (!left) { const s = arr.slice().sort((x, y) => x - y); const base = s.slice(1).reduce((x, y) => x + y, 0);
+      for (let f = 1; f <= 6; f++) { const k = base + f + a.mod; d.set(k, (d.get(k) || 0) + Math.pow(6, -arr.length) / 6); } return; }
+    for (let f = 1; f <= 6; f++) rec(left - 1, arr.concat(f));
+  };
+  rec(a.n, []); return d;
+}
+const killCache = new Map();
+/** Chance that one attack with spec `a` (plus `bonus`) destroys a target rolling `defDice`d6 with `hp` left. Damage is the margin. */
+function killProb(a, defDice, hp, bonus) {
+  bonus = bonus || 0;
+  const key = [a.n, a.reroll, a.mod, a.kill, defDice, hp, bonus].join();
+  if (killCache.has(key)) return killCache.get(key);
+  const A = atkDist(a), D = sumDist(defDice);
+  let p = 0;
+  for (const [x, px] of A) for (const [y, py] of D) { const t = x + bonus; if (t > y && (a.kill || t - y >= hp)) p += px * py; }
+  killCache.set(key, p); return p;
+}
+
+/* ---------- board ---------- */
+function buildBoard() {
+  const nodes = [], lower = [], edges = { L: [], U: [] };
+  RINGS.forEach((n, ri) => {
+    lower.push([]);
+    for (let i = 0; i < n; i++) {
+      const turn = (((i + RING_OFFSETS[ri]) / n) % 1 + 1) % 1;
+      const spike = ri === RINGS.length - 1 && i % 2 === 1;
+      const rad = ri + 1 + (spike ? 0.42 : 0), ang = turn * 2 * Math.PI;
+      const nd = { id: nodes.length, layer: 'L', ring: ri + 1, idx: i, name: `L-R${ri + 1}-${i + 1}`, turn,
+        x: rad * Math.sin(ang), y: -rad * Math.cos(ang), nbrs: [], above: null, below: null };
+      nodes.push(nd); lower[ri].push(nd);
+    }
+  });
+  const pairs = new Map();
+  const add = (a, b) => { const lo = Math.min(a, b), hi = Math.max(a, b); pairs.set(lo + '-' + hi, [lo, hi]); };
+  lower.forEach(r => r.forEach((nd, i) => add(nd.id, r[(i + 1) % r.length].id)));
+  const ad = (a, b) => { let d = Math.abs(a - b) % 1; d = Math.min(d, 1 - d); return Math.round(d * 1e9); };
+  for (let ri = 0; ri < lower.length - 1; ri++) {
+    const inn = lower[ri], out = lower[ri + 1];
+    inn.forEach(a => out.slice().sort((p, q) => ad(a.turn, p.turn) - ad(a.turn, q.turn)).slice(0, 2).forEach(b => add(a.id, b.id)));
+    out.forEach(b => { let best = null, bd = Infinity; inn.forEach(a => { const d = ad(a.turn, b.turn); if (d < bd) { bd = d; best = a; } }); add(best.id, b.id); });
+  }
+  edges.L = [...pairs.values()];
+  // upper layer: a copy of rings 2-4, directly above
+  const upper = [[]];
+  for (let ri = 1; ri < lower.length; ri++) {
+    upper.push([]);
+    for (const lo of lower[ri]) {
+      const nd = Object.assign({}, lo, { id: nodes.length, layer: 'U', name: lo.name.replace('L-', 'U-'), nbrs: [], below: lo.id, above: null });
+      lo.above = nd.id; nodes.push(nd); upper[ri].push(nd);
+    }
+  }
+  edges.U = edges.L.filter(([a, b]) => nodes[a].ring > 1 && nodes[b].ring > 1).map(([a, b]) => [nodes[a].above, nodes[b].above]);
+  for (const [a, b] of edges.L.concat(edges.U)) { nodes[a].nbrs.push(b); nodes[b].nbrs.push(a); }
+  return { nodes, edges, lower, upper, ringCount: RINGS.length };
+}
+
+/* ---------- state ---------- */
+function newGame(cfg, seed) {
+  const s = seed == null ? (Math.random() * 2 ** 32) >>> 0 : seed;
+  return {
+    cfg, board: buildBoard(), units: [], nextId: 1,
+    round: 1, phase: 'A', streak: 0, winner: null, winReason: '',
+    shifts: { A: cfg.shifts, D: cfg.shifts }, shiftsShown: { A: cfg.shifts, D: cfg.shifts }, wave: { A: 0, D: 0 },
+    planning: null, plans: { A: null, D: null }, credit: { A: 0, D: 0 },
+    rng: mulberry32(s), seed: s,
+    stats: { attacks: { A: 0, D: 0 }, hits: { A: 0, D: 0 }, kills: { A: 0, D: 0 }, flanks: 0, drops: 0, landings: 0, crushed: 0, overruns: 0, turretKills: 0, refunded: 0 },
+  };
+}
+const other = s => (s === 'A' ? 'D' : 'A');
+const typeOf = (g, u) => g.cfg.unitTypes[u.type];
+const kindOf = (g, u) => typeOf(g, u).kind;
+const alive = (g, side) => g.units.filter(u => u.hp > 0 && (!side || u.side === side));
+const unitAt = (g, node) => g.units.find(u => u.hp > 0 && u.node === node) || null;
+const layerOf = (g, u) => g.board.nodes[u.node].layer;
+const d6 = g => 1 + Math.floor(g.rng() * 6);
+
+function addUnit(g, side, type, node) {
+  const t = g.cfg.unitTypes[type];
+  const u = { id: g.nextId++, side, type, hp: t.kind === 'turret' ? 1 : t.hp, maxHp: t.kind === 'turret' ? 1 : t.hp, node, dropping: null, wave: g.wave[side] };
+  g.units.push(u);
+  if (g._temp) return u;
+  // Attacker troops start falling the moment they arrive on the upper layer.
+  if (side === 'A' && t.kind === 'troop' && g.board.nodes[node].layer === 'U') {
+    const n = g.cfg.dropRounds[g.board.nodes[node].ring] || 1;
+    u.dropping = { landRound: g.round + n, rounds: n }; g.stats.drops++;
+  }
+  return u;
+}
+function removeUnit(g, id) { g.units = g.units.filter(u => u.id !== id); }
+
+/** Which layer a type may be placed on for a side. */
+function placeLayer(t, side) { return t.kind === 'troop' ? (side === 'A' ? 'U' : 'L') : t.kind === 'glider' ? 'U' : 'L'; }
+function placementOk(g, side, typeKey, nodeId) {
+  const t = g.cfg.unitTypes[typeKey], n = g.board.nodes[nodeId];
+  if (!t || t.cost[side] <= 0) return false;
+  if (n.layer !== placeLayer(t, side)) return false;
+  return !unitAt(g, nodeId);
+}
+
+/* ---------- secret deployment plans and Strategy Shifts ----------
+   Every deployment is planned in secret and arrives at the start of the next round
+   (the opening deployment arrives at the start of round 1). Both sides' plans are
+   revealed together. A plan lives in g.plans[side] until it arrives; nothing about
+   it is visible on the board, so the AI never reads the other side's plan. */
+function planCost(g, side, units) { return units.reduce((s, x) => s + g.cfg.unitTypes[x.type].cost[side], 0); }
+/** Begin planning. `isShift` spends a Strategy Shift (every deployment after the opening one). */
+function startPlan(g, side, isShift) {
+  if (g.plans[side]) return false;
+  if (isShift) { if (g.shifts[side] <= 0) return false; g.shifts[side]--; }
+  g.planning = { side, budget: g.cfg.budgets[side] + (isShift ? g.credit[side] : 0), credit: isShift ? g.credit[side] : 0, shift: !!isShift, units: [] };
+  if (isShift) g.credit[side] = 0;
+  return true;
+}
+function planLeft(g) { return g.planning ? g.planning.budget - planCost(g, g.planning.side, g.planning.units) : 0; }
+function planSpent(g) { return g.planning ? planCost(g, g.planning.side, g.planning.units) : 0; }
+/** A node the planner may pick: the right layer, empty now, and not already in this plan. */
+function planOk(g, typeKey, nodeId) {
+  const pl = g.planning; if (!pl) return false;
+  const t = g.cfg.unitTypes[typeKey], n = g.board.nodes[nodeId];
+  if (!t || t.cost[pl.side] <= 0 || n.layer !== placeLayer(t, pl.side)) return false;
+  return !unitAt(g, nodeId) && !pl.units.some(x => x.node === nodeId);
+}
+function planAdd(g, typeKey, nodeId) {
+  const pl = g.planning;
+  if (!planOk(g, typeKey, nodeId) || g.cfg.unitTypes[typeKey].cost[pl.side] > planLeft(g)) return false;
+  pl.units.push({ type: typeKey, node: nodeId }); return true;
+}
+function planRemove(g, nodeId) { const pl = g.planning; if (!pl) return false; const n = pl.units.length; pl.units = pl.units.filter(x => x.node !== nodeId); return pl.units.length < n; }
+/** Lock the plan in. It arrives at the start of the next round (round 1 for the opening deployment). */
+function commitPlan(g) {
+  const pl = g.planning; if (!pl) return null;
+  g.planning = null;
+  g.plans[pl.side] = { units: pl.units, shift: pl.shift, arriveRound: pl.shift ? g.round + 1 : g.round, made: g.round };
+  return g.plans[pl.side];
+}
+/** Back out of a reinforcement plan before locking it in: the Shift and any credit are restored. */
+function cancelPlan(g) {
+  const pl = g.planning; if (!pl || !pl.shift) return false;
+  g.shifts[pl.side]++; g.credit[pl.side] += pl.credit; g.planning = null; return true;
+}
+/** Start of a round: every plan due now is revealed and placed at the same time. */
+function arrivals(g) {
+  const due = ['D', 'A'].filter(s => g.plans[s] && g.plans[s].arriveRound <= g.round);
+  if (!due.length) return [];
+  const ev = [];
+  const defNodes = new Set(due.includes('D') ? g.plans.D.units.map(x => x.node) : []);
+  for (const side of due) {           // Defender first: it wins any node both sides picked
+    const plan = g.plans[side]; g.plans[side] = null;
+    g.wave[side]++;
+    let placed = 0; const refunded = [];
+    for (const x of plan.units) {
+      const t = g.cfg.unitTypes[x.type];
+      const clash = side === 'A' && defNodes.has(x.node);
+      if (clash || unitAt(g, x.node) || !t) { refunded.push({ type: x.type, node: x.node, clash }); if (t) g.credit[side] += t.cost[side]; g.stats.refunded++; continue; }
+      addUnit(g, side, x.type, x.node); placed++;
+    }
+    g.shiftsShown[side] = g.shifts[side];
+    ev.push({ type: 'arrive', side, placed, refunded, shift: plan.shift });
+  }
+  return ev;
+}
+/** Start the game: reveal both opening deployments together. */
+function beginGame(g) { return arrivals(g); }
+/** The Attacker must use every Shift: with nothing on the board or on the way, the next Shift is forced. */
+function mustShift(g, side) { return side === 'A' && !alive(g, 'A').length && !g.plans.A && g.shifts.A > 0; }
+function canPlan(g, side) { return !g.plans[side] && g.shifts[side] > 0; }
+
+/* ---------- movement ---------- */
+/** Destinations within the unit's move on its own layer. Enemies block; an Attacker troop may end its move on a turret to overrun it. */
+function reachable(g, u) {
+  const t = typeOf(g, u);
+  if (t.kind === 'turret' || u.dropping) return new Map();
+  const paths = new Map([[u.node, []]]);
+  let frontier = [u.node];
+  for (let step = 0; step < t.move; step++) {
+    const next = [];
+    for (const f of frontier) for (const nb of g.board.nodes[f].nbrs) {
+      if (paths.has(nb)) continue;
+      const occ = unitAt(g, nb);
+      if (occ && occ.side !== u.side) {
+        if (u.side === 'A' && t.kind === 'troop' && kindOf(g, occ) === 'turret') paths.set(nb, [...paths.get(f), nb]); // overrun, stops here
+        continue;
+      }
+      if (occ && kindOf(g, occ) === 'turret') continue; // own turrets block movement
+      paths.set(nb, [...paths.get(f), nb]); next.push(nb);
+    }
+    frontier = next;
+  }
+  paths.delete(u.node);
+  return paths;
+}
+
+/** Who a unit may attack this phase. */
+function attackTargets(g, u) {
+  const t = typeOf(g, u);
+  if (u.dropping) return [];
+  if (t.kind === 'turret') return alive(g, other(u.side)).filter(e => layerOf(g, e) === 'U');
+  const nb = g.board.nodes[u.node].nbrs;
+  return alive(g, other(u.side)).filter(e => nb.includes(e.node) && kindOf(g, e) !== 'turret');
+}
+function canDrop(g, u) { return false; } // v0.2: troops start falling as soon as they arrive
+function dropTime(g, u) { return g.cfg.dropRounds[g.board.nodes[u.node].ring] || 1; }
+
+/* ---------- resolution ---------- */
+function rollAttack(g, a) {
+  const dice = []; for (let i = 0; i < a.n; i++) dice.push(d6(g));
+  let reroll = null;
+  if (a.reroll) { let lo = 0; dice.forEach((v, i) => { if (v < dice[lo]) lo = i; }); reroll = { from: dice[lo], to: d6(g) }; dice[lo] = reroll.to; }
+  return { dice, reroll, total: dice.reduce((s, v) => s + v, 0) + a.mod };
+}
+function rollDefense(g, n) { const dice = []; for (let i = 0; i < n; i++) dice.push(d6(g)); return { dice, total: dice.reduce((s, v) => s + v, 0) }; }
+
+function resolvePhase(g, orders) {
+  const side = g.phase, events = [];
+  const atks = [], moves = [], drops = [];
+  for (const u of alive(g, side)) {
+    const o = orders[u.id];
+    if (!o) continue;
+    if (o.kind === 'attack') {
+      const t = g.units.find(x => x.id === o.target);
+      if (t && t.hp > 0 && attackTargets(g, u).includes(t)) atks.push([u, t]);
+    } else if (o.kind === 'move' && o.path && o.path.length) moves.push({ u, path: o.path.slice(0, typeOf(g, u).move), from: u.node, trail: [u.node] });
+    else if (o.kind === 'drop' && canDrop(g, u)) drops.push(u);
+  }
+  // Attacks roll against the start-of-phase snapshot; damage lands together.
+  const troopCount = {};
+  atks.forEach(([u, t]) => { if (kindOf(g, u) === 'troop') troopCount[t.id] = (troopCount[t.id] || 0) + 1; });
+  const dmg = new Map();
+  const hurt = (u, d) => dmg.set(u, (dmg.get(u) || 0) + d);
+  for (const [u, t] of atks) {
+    const ut = typeOf(g, u), tt = typeOf(g, t);
+    const flank = ut.kind === 'troop' && troopCount[t.id] >= 2 ? (troopCount[t.id] - 1) * g.cfg.flankBonus : 0;
+    const A = rollAttack(g, ut.atk), D = rollDefense(g, tt.def);
+    const total = A.total + flank, hit = total > D.total;
+    const d = hit ? (ut.atk.kill ? t.hp + 999 : total - D.total) : 0;
+    if (hit) hurt(t, d);
+    const recoil = ut.kind === 'troop' ? g.cfg.recoil : 0;
+    if (recoil) hurt(u, recoil);
+    g.stats.attacks[side]++; if (hit) g.stats.hits[side]++; if (flank) g.stats.flanks++;
+    events.push({ type: 'attack', side, a: u.id, t: t.id, from: u.node, to: t.node, kind: ut.kind, A, D, flank, total, hit,
+      dmg: hit ? (ut.atk.kill ? 'destroyed' : d) : 0, recoil, aName: label(g, u), tName: label(g, t), atkSpec: ut.atk });
+  }
+  for (const [u, d] of dmg) {
+    u.hp = Math.max(0, u.hp - d);
+    if (u.hp === 0) {
+      events.push({ type: 'death', side: u.side, id: u.id, node: u.node, name: label(g, u), unitType: u.type });
+      g.stats.kills[other(u.side)]++;
+      if (u.side === 'A' && layerOf(g, u) === 'U') g.stats.turretKills++;
+    }
+  }
+  g.units = g.units.filter(u => u.hp > 0);
+  // Drops begin.
+  for (const u of drops) {
+    if (u.hp <= 0) continue;
+    const n = dropTime(g, u);
+    u.dropping = { landRound: g.round + n, rounds: n };
+    g.stats.drops++;
+    events.push({ type: 'drop', side, id: u.id, node: u.node, below: g.board.nodes[u.node].below, rounds: n, landRound: u.dropping.landRound, name: label(g, u) });
+  }
+  // Moves, one step at a time; a unit waits if its next node is still occupied, so chains can advance together.
+  let progress = true;
+  while (progress) {
+    progress = false;
+    for (const m of moves) {
+      if (m.u.hp <= 0 || !m.path.length) continue;
+      const nxt = m.path[0];
+      if (!g.board.nodes[m.u.node].nbrs.includes(nxt)) { m.path.length = 0; continue; }
+      const occ = unitAt(g, nxt);
+      if (occ && occ.side !== m.u.side && kindOf(g, occ) === 'turret' && m.u.side === 'A' && kindOf(g, m.u) === 'troop') {
+        removeUnit(g, occ.id); g.stats.overruns++;
+        events.push({ type: 'overrun', side, id: m.u.id, node: nxt, name: label(g, m.u), tName: label(g, occ), turret: occ.id, unitType: occ.type });
+        m.u.node = nxt; m.path.length = 0; m.trail.push(nxt); progress = true; continue;
+      }
+      if (occ) continue;
+      m.u.node = nxt; m.path.shift(); m.trail.push(nxt); progress = true;
+    }
+  }
+  for (const m of moves) {
+    if (m.u.hp <= 0) continue;
+    if (m.trail.length > 1) events.push({ type: 'move', side, id: m.u.id, from: m.from, to: m.u.node, name: label(g, m.u), path: m.trail, blocked: m.path.length > 0 });
+    else events.push({ type: 'blocked', side, id: m.u.id, node: m.u.node, name: label(g, m.u) });
+  }
+  return events.concat(advance(g));
+}
+
+/** Start of a round: finished drops land on the node below, destroying whatever is there. */
+function landings(g) {
+  const ev = [];
+  for (const u of alive(g, 'A')) {
+    if (!u.dropping || u.dropping.landRound > g.round) continue;
+    const below = g.board.nodes[u.node].below;
+    const occ = unitAt(g, below);
+    if (occ) {
+      removeUnit(g, occ.id); g.stats.crushed++;
+      ev.push({ type: 'crush', id: occ.id, side: occ.side, node: below, name: label(g, occ), by: label(g, u), unitType: occ.type });
+    }
+    ev.push({ type: 'land', id: u.id, from: u.node, to: below, name: label(g, u) });
+    u.node = below; u.dropping = null; g.stats.landings++;
+  }
+  return ev;
+}
+
+function holdsRing1(g) {
+  const r1 = u => { const n = g.board.nodes[u.node]; return n.layer === 'L' && n.ring === 1; };
+  const a = alive(g, 'A').some(u => kindOf(g, u) === 'troop' && r1(u));
+  if (g.cfg.holdRule === 'control') return a && !alive(g, 'D').some(r1);
+  return a;
+}
+
+function checkElimination(g) {
+  if (!alive(g, 'A').length && !g.plans.A && g.shifts.A <= 0) {
+    g.winner = 'D'; g.winReason = 'Every attacking unit was destroyed after the Attacker used all its Strategy Shifts.';
+    return [{ type: 'end' }];
+  }
+  return [];
+}
+
+function advance(g) {
+  let ev = checkElimination(g);
+  if (ev.length) return ev;
+  if (g.phase === 'A') { g.phase = 'D'; return [{ type: 'phase', phase: 'D', round: g.round }]; }
+  ev = [];
+  if (holdsRing1(g)) {
+    g.streak++;
+    ev.push({ type: 'hold', streak: g.streak });
+    if (g.streak >= g.cfg.winStreak) {
+      g.winner = 'A'; g.winReason = g.cfg.holdResets ? `Attackers held Ring 1 for ${g.streak} rounds in a row.` : `Attackers held Ring 1 at the end of ${g.streak} rounds.`;
+      ev.push({ type: 'end' }); return ev;
+    }
+  } else if (g.cfg.holdResets) { if (g.streak) ev.push({ type: 'holdLost' }); g.streak = 0; }
+  else if (g.streak) ev.push({ type: 'holdPaused', streak: g.streak });
+  if (g.round >= g.cfg.roundCap) {
+    g.winner = 'D'; g.winReason = `The Defender survived the ${g.cfg.roundCap}-round cap.`;
+    ev.push({ type: 'end' }); return ev;
+  }
+  g.round++; g.phase = 'A';
+  ev.push({ type: 'phase', phase: 'A', round: g.round });
+  ev = ev.concat(landings(g)).concat(arrivals(g));
+  return ev.concat(checkElimination(g));
+}
+
+function label(g, u) { return `${u.side === 'A' ? 'Attacker' : 'Defender'} ${typeOf(g, u).name} #${u.id}`; }
+
+/* ---------- AI helpers ---------- */
+function bfs(g, sources, passable) {
+  const dist = new Array(g.board.nodes.length).fill(Infinity), q = [];
+  sources.forEach(s => { dist[s] = 0; q.push(s); });
+  for (let i = 0; i < q.length; i++) for (const nb of g.board.nodes[q[i]].nbrs) {
+    if (dist[nb] !== Infinity || !passable(nb)) continue;
+    dist[nb] = dist[q[i]] + 1; q.push(nb);
+  }
+  return dist;
+}
+/** Lower nodes that a falling Attacker troop will land on (whatever stands there is destroyed). */
+function landingZones(g, within) {
+  const s = new Map();
+  for (const u of alive(g, 'A')) if (u.dropping && u.dropping.landRound - g.round <= (within ?? 99)) s.set(g.board.nodes[u.node].below, u.dropping.landRound);
+  return s;
+}
+function plannedOccupancy(g, side, orders) {
+  const m = new Set();
+  for (const u of alive(g)) { const o = orders[u.id]; if (u.side === side && o && o.kind === 'move') continue; m.add(u.node); }
+  return m;
+}
+function commitMove(g, u, path, orders, planned) {
+  if (!path || !path.length) return false;
+  orders[u.id] = { kind: 'move', path };
+  planned.delete(u.node); planned.add(path[path.length - 1]);
+  return true;
+}
+/** Best path from reachable() that most reduces `dist`, avoiding `avoid` and planned nodes. */
+function bestMove(g, u, dist, planned, avoid, bonus) {
+  const opts = reachable(g, u);
+  let best = null, bs = dist[u.node] + (avoid && avoid.has(u.node) ? 50 : 0);
+  for (const [n, path] of opts) {
+    const occ = unitAt(g, n);
+    if (planned.has(n) && !(occ && occ.side !== u.side)) continue;
+    let s = dist[n] + (avoid && avoid.has(n) ? 50 : 0) - (bonus ? bonus(n) : 0) + g.rng() * 0.3;
+    if (s < bs) { bs = s; best = path; }
+  }
+  return best;
+}
+function chooseAttacks(g, side, orders, filter) {
+  const me = alive(g, side).filter(u => !orders[u.id] && (!filter || filter(u)));
+  const tc = {};
+  const opts = me.map(u => ({ u, ts: attackTargets(g, u) })).filter(o => o.ts.length);
+  opts.sort((a, b) => a.ts.length - b.ts.length);
+  const reach = {};
+  opts.forEach(o => o.ts.forEach(t => { reach[t.id] = (reach[t.id] || 0) + 1; }));
+  for (const o of opts) {
+    let best = null, bs = -Infinity;
+    for (const t of o.ts) {
+      const tt = typeOf(g, t);
+      const s = (tc[t.id] || 0) * 4 + (reach[t.id] >= 2 ? 2 : 0) - t.hp / 3 + (t.dropping ? 6 - (t.dropping.landRound - g.round) : 0) + (tt.kind === 'troop' ? 1 : 0) + (g.board.nodes[t.node].layer === 'L' && g.board.nodes[t.node].ring === 1 ? 5 : 0) + g.rng() * 0.2;
+      if (s > bs) { bs = s; best = t; }
+    }
+    orders[o.u.id] = { kind: 'attack', target: best.id };
+    tc[best.id] = (tc[best.id] || 0) + 1;
+  }
+}
+function pickWeighted(g, items) {
+  const tot = items.reduce((s, [, w]) => s + w, 0); let r = g.rng() * tot;
+  for (const [v, w] of items) { r -= w; if (r <= 0) return v; }
+  return items[items.length - 1][0];
+}
+const cheapest = (ts, side) => ts.slice().sort((a, b) => a.cost[side] - b.cost[side])[0];
+
+/* ---------- AI: deployment planning ---------- */
+/** Fill the current plan's remaining budget. Uses only what is on the board now, never the other side's plan.
+    Placement runs on temporary units, which are then turned back into plan entries. */
+function aiPlan(g, side, policy) {
+  const pl = g.planning; if (!pl || pl.side !== side) return;
+  const keepId = g.nextId, keepUnits = g.units;
+  g.units = g.units.slice(); g._temp = true;
+  pl.units.forEach(x => addUnit(g, side, x.type, x.node));
+  aiBuyAndPlace(g, side, policy, planLeft(g));
+  pl.units = g.units.filter(u => u.id >= keepId).map(u => ({ type: u.type, node: u.node }));
+  g.units = keepUnits; g.nextId = keepId; g._temp = false;
+}
+function aiBuyAndPlace(g, side, policy, budget) {
+  const types = typesFor(g.cfg, side);
+  const troops = types.filter(t => t.kind === 'troop'), gliders = types.filter(t => t.kind === 'glider'), turrets = types.filter(t => t.kind === 'turret');
+  const buy = [];
+  let left = budget;
+  const take = t => { if (t && t.cost[side] <= left) { buy.push(t); left -= t.cost[side]; return true; } return false; };
+  if (side === 'A') {
+    const enemyGliders = alive(g, 'D').filter(u => kindOf(g, u) === 'glider').length;
+    const nG = gliders.length ? (enemyGliders ? 1 + (g.rng() < 0.4 ? 1 : 0) : (g.rng() < 0.35 ? 1 : 0)) : 0;
+    for (let i = 0; i < nG; i++) take(gliders[Math.floor(g.rng() * gliders.length)]);
+    while (troops.length && take(troops[Math.floor(g.rng() * troops.length)]));
+    while (take(cheapest(types.filter(t => t.cost.A <= left), 'A')));
+    placeAttackers(g, buy);
+  } else {
+    const myTurrets = alive(g, 'D').filter(u => kindOf(g, u) === 'turret').length;
+    const troopCost = troops.length ? cheapest(troops, 'D').cost.D : 0;
+    const reserve = () => AI.minTroops * troopCost;
+    const takeIfRoom = t => t && left - t.cost.D >= reserve() && take(t);
+    const want = turrets.length ? pickWeighted(g, AI.turretWeights) - (myTurrets >= 3 ? 1 : 0) : 0;
+    // Turrets are chosen by expected troop kills per BP against a full-health troop, with some variety.
+    const troopT = cheapest(typesFor(g.cfg, 'A').filter(t => t.kind === 'troop'), 'A');
+    const value = t => troopT ? killProb(t.atk, troopT.def, troopT.hp, 0) / t.cost.D : 1;
+    for (let i = 0; i < want; i++) {
+      const ok = turrets.filter(t => left - t.cost.D >= reserve());
+      if (!ok.length) break;
+      takeIfRoom(AI.turretPick === 'random' ? ok[Math.floor(g.rng() * ok.length)] : pickWeighted(g, ok.map(t => [t, Math.pow(value(t), 2)])));
+    }
+    if (gliders.length && g.rng() < 0.3) takeIfRoom(gliders[Math.floor(g.rng() * gliders.length)]);
+    while (troops.length && take(troops[Math.floor(g.rng() * troops.length)]));
+    while (take(cheapest(types.filter(t => t.cost.D <= left), 'D')));
+    placeDefenders(g, buy, policy);
+  }
+}
+
+function placeAttackers(g, buy) {
+  const turretsAlive = alive(g, 'D').filter(u => kindOf(g, u) === 'turret');
+  const focus = g.rng();
+  const angd = n => { let d = Math.abs(n.turn - focus) % 1; return Math.min(d, 1 - d); };
+  const ringPref = turretsAlive.length === 0 ? [[2, 5], [3, 2], [4, 1]] : turretsAlive.length === 1 ? [[2, 1], [3, 4], [4, 3]] : [[2, 0.3], [3, 2], [4, 5]];
+  const myLower = new Set(alive(g, 'A').filter(u => layerOf(g, u) === 'L').map(u => u.node));
+  for (const t of buy.sort((a, b) => (a.kind === 'troop' ? 0 : 1) - (b.kind === 'troop' ? 0 : 1))) {
+    const free = g.board.nodes.filter(n => placementOk(g, 'A', t.key, n.id));
+    if (!free.length) break;
+    let best = null, bs = Infinity;
+    if (t.kind === 'troop') {
+      const ring = pickWeighted(g, ringPref);
+      for (const n of free) {
+        const occ = unitAt(g, n.below);
+        let s = angd(n) * 6 + (n.ring === ring ? 0 : 3) + g.rng() * 0.5;
+        if (occ && occ.side === 'A') s += 40;               // never crush our own troop
+        if (occ && occ.side === 'D') s -= 2;                 // landing on an enemy destroys it
+        if (myLower.has(n.below)) s += 40;
+        if (s < bs) { bs = s; best = n; }
+      }
+    } else {
+      for (const n of free) { const s = angd(n) * 6 + (n.ring === 3 ? 0 : 1) + g.rng() * 0.5; if (s < bs) { bs = s; best = n; } }
+    }
+    addUnit(g, 'A', t.key, best.id);
+  }
+}
+
+function garrisonPosts(g) {
+  const r1 = g.board.lower[0].map(n => n.id);
+  const r2 = g.board.lower[1].slice().sort((a, b) => a.nbrs.length - b.nbrs.length || a.id - b.id).map(n => n.id);
+  return r1.concat(r2);
+}
+
+function placeDefenders(g, buy, policy) {
+  const land = landingZones(g);
+  const lowerFree = () => g.board.nodes.filter(n => n.layer === 'L' && !unitAt(g, n.id) && !land.has(n.id));
+  for (const t of buy.filter(t => t.kind === 'turret')) {
+    // Off Ring 1 (an overrun there hands the Attacker the objective); inner rings take a long drop to crush.
+    const rank = n => { const i = AI.turretRings.indexOf(n.ring); return i < 0 ? 9 : i; };
+    const opts = lowerFree().filter(n => rank(n) < 9).sort((a, b) => rank(a) - rank(b) || g.rng() - 0.5);
+    const n = opts[0] || lowerFree()[0]; if (n) addUnit(g, 'D', t.key, n.id);
+  }
+  for (const t of buy.filter(t => t.kind === 'troop')) {
+    let slots;
+    if (policy === 'naive') { slots = lowerFree(); slots.sort(() => g.rng() - 0.5); slots = slots.map(n => n.id); }
+    else { const posts = garrisonPosts(g); slots = posts.concat(lowerFree().map(n => n.id).filter(x => !posts.includes(x))).filter(id => !unitAt(g, id) && !land.has(id)); }
+    if (slots.length) addUnit(g, 'D', t.key, slots[0]);
+  }
+  for (const t of buy.filter(t => t.kind === 'glider')) {
+    const opts = g.board.nodes.filter(n => placementOk(g, 'D', t.key, n.id) && n.ring === 3);
+    const n = opts[Math.floor(g.rng() * opts.length)]; if (n) addUnit(g, 'D', t.key, n.id);
+  }
+}
+
+/** Whether the AI wants to spend a Strategy Shift at the start of its phase. */
+function aiWantsShift(g, side) {
+  if (!canPlan(g, side)) return false;
+  if (side === 'A') {
+    if (mustShift(g, 'A')) return true;
+    const troops = alive(g, 'A').filter(u => kindOf(g, u) === 'troop').length;
+    return troops <= AI.attackerShiftTroops || g.round >= g.cfg.roundCap - 6 * g.shifts.A;
+  }
+  const value = alive(g, 'D').filter(u => kindOf(g, u) !== 'glider').reduce((s, u) => s + typeOf(g, u).cost.D, 0);
+  return value <= g.cfg.budgets.D * AI.shiftAt && alive(g, 'A').length > 0;
+}
+
+/* ---------- AI: orders ---------- */
+function aiAttacker(g, orders) {
+  // lower-layer troops fight first
+  chooseAttacks(g, 'A', orders, u => layerOf(g, u) === 'L' && kindOf(g, u) === 'troop');
+  // gliders fight on the upper layer
+  chooseAttacks(g, 'A', orders, u => kindOf(g, u) === 'glider');
+  const planned = plannedOccupancy(g, 'A', orders);
+  const land = landingZones(g);
+  // lower troops: overrun adjacent turrets, else push toward Ring 1
+  const enemyTroopNodes = new Set(alive(g, 'D').filter(u => kindOf(g, u) !== 'turret').map(u => u.node));
+  const ring1 = g.board.lower[0].map(n => n.id).filter(n => !enemyTroopNodes.has(n));
+  let src = ring1;
+  if (!src.length) { const s = new Set(); alive(g, 'D').forEach(d => { if (layerOf(g, d) === 'L') g.board.nodes[d.node].nbrs.forEach(n => { if (!enemyTroopNodes.has(n)) s.add(n); }); }); src = [...s]; }
+  const dist = bfs(g, src, n => g.board.nodes[n].layer === 'L' && !enemyTroopNodes.has(n));
+  const turretNodes = new Set(alive(g, 'D').filter(u => kindOf(g, u) === 'turret').map(u => u.node));
+  const lowerTroops = alive(g, 'A').filter(u => !orders[u.id] && layerOf(g, u) === 'L' && kindOf(g, u) === 'troop').sort((a, b) => dist[a.node] - dist[b.node]);
+  for (const u of lowerTroops) commitMove(g, u, bestMove(g, u, dist, planned, land, n => (turretNodes.has(n) ? 4 : 0)), orders, planned);
+  // upper troops: drop now, unless a friendly would be crushed below
+  const myLower = new Set(alive(g, 'A').filter(u => layerOf(g, u) === 'L').map(u => u.node));
+  for (const u of alive(g, 'A').filter(u => canDrop(g, u) && !orders[u.id])) {
+    const below = g.board.nodes[u.node].below;
+    const friendBelow = myLower.has(below) || [...Object.entries(orders)].some(([id, o]) => o.kind === 'move' && o.path[o.path.length - 1] === below);
+    if (!friendBelow) { orders[u.id] = { kind: 'drop' }; continue; }
+    const step = g.board.nodes[u.node].nbrs.find(n => !planned.has(n) && !unitAt(g, n) && !myLower.has(g.board.nodes[n].below));
+    if (step != null) commitMove(g, u, [step], orders, planned);
+  }
+  // gliders without a target: hunt enemy gliders, else shadow our falling troops
+  const foes = alive(g, 'D').filter(u => kindOf(g, u) === 'glider').map(u => u.node);
+  for (const u of alive(g, 'A').filter(u => kindOf(g, u) === 'glider' && !orders[u.id])) {
+    let targets = foes.length ? foes.flatMap(n => g.board.nodes[n].nbrs) : alive(g, 'A').filter(x => x.dropping).map(x => x.node).flatMap(n => g.board.nodes[n].nbrs);
+    targets = targets.filter(n => !unitAt(g, n) || unitAt(g, n) === u);
+    if (!targets.length) continue;
+    const d = bfs(g, targets, n => g.board.nodes[n].layer === 'U' && (!unitAt(g, n) || unitAt(g, n).side === 'A'));
+    commitMove(g, u, bestMove(g, u, d, planned), orders, planned);
+  }
+}
+
+function aiTurrets(g, orders) {
+  const turrets = alive(g, 'D').filter(u => kindOf(g, u) === 'turret' && !orders[u.id]);
+  if (!turrets.length) return;
+  const targets = alive(g, 'A').filter(u => layerOf(g, u) === 'U').map(u => {
+    const t = typeOf(g, u), nd = g.board.nodes[u.node];
+    let pri = t.kind === 'troop' ? 10 : 6;
+    if (u.dropping) pri += 4 - Math.min(3, u.dropping.landRound - g.round);
+    pri += (5 - nd.ring);
+    return { u, pri, need: 1 };
+  }).sort((a, b) => b.pri - a.pri);
+  if (!targets.length) return;
+  const survive = new Map(targets.map(x => [x.u.id, 1]));
+  const pool = turrets.slice().sort((a, b) => typeOf(g, b).atk.n - typeOf(g, a).atk.n);
+  for (const tu of pool) {
+    let best = null, bs = -Infinity;
+    for (const x of targets) {
+      const p = killProb(typeOf(g, tu).atk, typeOf(g, x.u).def, x.u.hp, 0);
+      const s = x.pri * survive.get(x.u.id) * p;
+      if (s > bs) { bs = s; best = x; }
+    }
+    orders[tu.id] = { kind: 'attack', target: best.u.id };
+    survive.set(best.u.id, survive.get(best.u.id) * (1 - killProb(typeOf(g, tu).atk, typeOf(g, best.u).def, best.u.hp, 0)));
+  }
+}
+
+function aiDefender(g, orders, policy) {
+  aiTurrets(g, orders);
+  chooseAttacks(g, 'D', orders, u => kindOf(g, u) !== 'turret');
+  const planned = plannedOccupancy(g, 'D', orders);
+  const land = landingZones(g);
+  const blocked = n => { const o = unitAt(g, n); return o && (o.side === 'A' || kindOf(g, o) === 'turret'); };
+  // gliders chase Attacker units on the upper layer, falling troops first
+  const prey = alive(g, 'A').filter(u => layerOf(g, u) === 'U');
+  for (const u of alive(g, 'D').filter(u => kindOf(g, u) === 'glider' && !orders[u.id])) {
+    if (!prey.length) break;
+    const goal = prey.flatMap(p => g.board.nodes[p.node].nbrs).filter(n => !unitAt(g, n) || unitAt(g, n) === u);
+    const d = bfs(g, goal, n => g.board.nodes[n].layer === 'U' && (!unitAt(g, n) || unitAt(g, n).side === 'D'));
+    commitMove(g, u, bestMove(g, u, d, planned), orders, planned);
+  }
+  const free = alive(g, 'D').filter(u => !orders[u.id] && kindOf(g, u) === 'troop');
+  const chase = () => {
+    const s = new Set();
+    alive(g, 'A').forEach(a => { if (layerOf(g, a) === 'L') g.board.nodes[a.node].nbrs.forEach(n => { if (!blocked(n)) s.add(n); }); });
+    land.forEach((r, n) => s.add(n)); // meet troops where they will land, from next door
+    return bfs(g, [...s], n => g.board.nodes[n].layer === 'L' && !blocked(n));
+  };
+  if (policy === 'naive') {
+    const dist = chase();
+    free.sort((a, b) => dist[a.node] - dist[b.node]).forEach(u => commitMove(g, u, bestMove(g, u, dist, planned, land), orders, planned));
+    return;
+  }
+  // Counterattack: attackers on Ring 1 win in two rounds, so the nearest free troops close in on them.
+  const intruders = alive(g, 'A').filter(a => layerOf(g, a) === 'L' && g.board.nodes[a.node].ring === 1);
+  for (const a of intruders) {
+    const goal = g.board.nodes[a.node].nbrs.filter(n => !blocked(n));
+    if (!goal.length) continue;
+    const d = bfs(g, goal, n => g.board.nodes[n].layer === 'L' && !blocked(n));
+    const cand = free.filter(u => !orders[u.id] && d[u.node] < Infinity && d[u.node] > 0).sort((x, y) => d[x.node] - d[y.node]).slice(0, 2);
+    cand.forEach(u => commitMove(g, u, bestMove(g, u, d, planned, land), orders, planned));
+  }
+  // Garrison: hold Ring 1, then Ring 2 chokepoints; never stand where a troop is about to land.
+  const posts = garrisonPosts(g).filter(p => !blocked(p) && !land.has(p));
+  const taken = new Set(), assigned = new Map();
+  const defs = alive(g, 'D').filter(u => kindOf(g, u) === 'troop');
+  for (const p of posts) { const h = defs.find(u => u.node === p && !assigned.has(u.id)); if (h) { taken.add(p); assigned.set(h.id, p); } }
+  const need = free.filter(u => !orders[u.id] && (!assigned.has(u.id) || land.has(u.node)));
+  const open = posts.filter(p => !taken.has(p) && !unitAt(g, p));
+  const dists = new Map(open.map(p => [p, bfs(g, [p], n => g.board.nodes[n].layer === 'L' && !blocked(n))]));
+  while (need.length && open.length) {
+    let bu = -1, bp = -1, bd = Infinity;
+    need.forEach((u, i) => open.forEach((p, j) => { const d = dists.get(p)[u.node]; if (d < bd) { bd = d; bu = i; bp = j; } }));
+    if (bd === Infinity) break;
+    const u = need.splice(bu, 1)[0], p = open.splice(bp, 1)[0];
+    commitMove(g, u, bestMove(g, u, dists.get(p), planned, land), orders, planned);
+  }
+  if (need.length) { const dist = chase(); need.forEach(u => commitMove(g, u, bestMove(g, u, dist, planned, land), orders, planned)); }
+  // anyone left standing on a landing zone steps off it
+  for (const u of free) if (!orders[u.id] && land.has(u.node)) {
+    const step = g.board.nodes[u.node].nbrs.find(n => !planned.has(n) && !blocked(n) && !land.has(n) && g.board.nodes[n].layer === 'L' && !unitAt(g, n));
+    if (step != null) commitMove(g, u, [step], orders, planned);
+  }
+}
+
+function aiOrders(g, side, policy) {
+  const orders = {};
+  if (side === 'A') aiAttacker(g, orders); else aiDefender(g, orders, policy);
+  return orders;
+}
+
+/* ---------- headless match (for tests and quick sims) ---------- */
+function simulate(cfg, seed, defPolicy) {
+  const g = newGame(cfg, seed);
+  startPlan(g, 'D', false); aiPlan(g, 'D', defPolicy); commitPlan(g);
+  startPlan(g, 'A', false); aiPlan(g, 'A', defPolicy); commitPlan(g);
+  beginGame(g);
+  let guard = 0;
+  while (!g.winner && guard++ < 1000) {
+    const side = g.phase;
+    if (aiWantsShift(g, side)) { startPlan(g, side, true); aiPlan(g, side, defPolicy); commitPlan(g); }
+    resolvePhase(g, aiOrders(g, side, defPolicy));
+  }
+  return g;
+}
+
+const api = { DEFAULT_CONFIG, FALLBACK_FILE_CONFIG, makeConfig, typesFor, buildBoard, newGame, addUnit, removeUnit, placementOk, placeLayer,
+  alive, unitAt, layerOf, kindOf, typeOf, reachable, attackTargets, canDrop, dropTime, resolvePhase, landings, aiOrders, aiPlan, aiWantsShift,
+  startPlan, planLeft, planSpent, planOk, planAdd, planRemove, commitPlan, cancelPlan, arrivals, beginGame, canPlan, mustShift, simulate, other, holdsRing1, garrisonPosts, killProb, describeAtk, landingZones,
+  RING_COLOR_NAMES, AI };
+if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.RB = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+<script>/* Ring-Board v0.2 preview UI */
+(function () {
+'use strict';
+const $ = s => document.querySelector(s);
+const SVGNS = 'http://www.w3.org/2000/svg';
+const RING_COLORS = ['var(--r1)', 'var(--r2)', 'var(--r3)', 'var(--r4)'];
+const SIDE = { A: 'Attacker', D: 'Defender' };
+const SPEEDS = { slow: 1300, normal: 750, fast: 300 };
+const KIND_NAMES = { troop: 'Troop', glider: 'Glider', turret: 'Turret' };
+
+const MODES = {
+  attacker: { label: 'Command the Attacker', desc: 'You parachute in from the air; the AI defends.', humans: { A: true, D: false } },
+  defender: { label: 'Command the Defender', desc: 'You hold the ground; the AI invades.', humans: { A: false, D: true } },
+  hotseat:  { label: 'Two players, one screen', desc: 'Take turns at the same computer.', humans: { A: true, D: true } },
+  watch:    { label: 'Watch AI vs AI', desc: 'See a full match play out on its own.', humans: { A: false, D: false } },
+};
+
+/* Settings = the file's RINGBOARD_CONFIG block plus a few UI choices.
+   Start-screen edits are remembered in this browser until the file's block changes. */
+const FILE_CONFIG = JSON.parse(JSON.stringify(window.RINGBOARD_CONFIG || RB.FALLBACK_FILE_CONFIG));
+const FILE_PRINT = JSON.stringify(FILE_CONFIG);
+const STORE_KEY = 'ringboard.settings.v3';
+const freshSettings = keep => Object.assign({ mode: 'attacker', defPolicy: 'garrison', speed: 'normal' }, keep || {},
+  { file: JSON.parse(FILE_PRINT), base: FILE_PRINT });
+
+let settings = loadSettings();
+const S = { g: null, stage: 'menu', humans: {}, planType: null, orders: {}, selected: null, busy: false, paused: false,
+  log: [], hoverNode: null, token: 0, layout: null, viewer: null, planDone: null, planForced: false };
+
+function loadSettings() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
+    if (saved && saved.base === FILE_PRINT && saved.file) return saved;
+    if (saved) return freshSettings({ mode: saved.mode, defPolicy: saved.defPolicy, speed: saved.speed });
+  } catch (e) { /* ignore */ }
+  return freshSettings();
+}
+function saveSettings() { try { localStorage.setItem(STORE_KEY, JSON.stringify(settings)); } catch (e) { /* ignore */ } }
+
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(SVGNS, tag);
+  for (const k in attrs) if (attrs[k] != null) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const delay = () => SPEEDS[settings.speed] || 750;
+const pct = p => `${Math.round(p * 100)}%`;
+const makeConfig = () => RB.makeConfig(settings.file);
+const node = id => S.g.board.nodes[id];
+const kind = u => RB.kindOf(S.g, u);
+const tOf = u => RB.typeOf(S.g, u);
+
+/* ---------------- game flow ---------------- */
+const hotseat = () => S.humans.A && S.humans.D;
+/** Whose secret plans the screen may show: both when watching, your own against the AI, the current player in hot-seat. */
+function visibleSides() {
+  if (!S.g) return [];
+  if (S.stage === 'over') return ['A', 'D'];
+  if (!S.humans.A && !S.humans.D) return ['A', 'D'];
+  if (!hotseat()) return S.humans.A ? ['A'] : ['D'];
+  return S.viewer ? [S.viewer] : [];
+}
+
+async function startGame() {
+  S.token++;
+  const tok = S.token;
+  S.g = RB.newGame(makeConfig());
+  S.humans = MODES[settings.mode].humans;
+  S.orders = {}; S.selected = null; S.busy = false; S.paused = false; S.log = []; S.viewer = null;
+  closeModals();
+  drawBoard();
+  S.stage = 'setup'; render();
+  // Both sides plan their opening deployment in secret; neither sees the other's until both are revealed.
+  for (const side of ['D', 'A']) {
+    if (S.humans[side]) { await handoff(side); if (tok !== S.token) return; await humanPlan(side, false); if (tok !== S.token) return; }
+    else { RB.startPlan(S.g, side, false); RB.aiPlan(S.g, side, settings.defPolicy); RB.commitPlan(S.g); }
+  }
+  logLine('Round 1', 'rnd');
+  const ev = RB.beginGame(S.g);
+  logEvents(ev, true);
+  banner('Both opening deployments are revealed', 1800);
+  S.stage = 'play';
+  render();
+  nextTurn();
+}
+
+/** Hot-seat only: hide the screen until the next player is in front of it. */
+function handoff(side) {
+  if (!hotseat() || S.viewer === side) return Promise.resolve();
+  S.viewer = null; S.selected = null; render();
+  const m = $('#handoff');
+  m.querySelector('.dialog').innerHTML = `<h2><i class="sw ${side}"></i>${SIDE[side]}'s turn</h2>
+    <p class="lede">Pass the screen to the ${SIDE[side]}. ${SIDE[RB.other(side)]}, look away: secret plans are about to be shown.</p>
+    <div class="actions"><button class="btn primary" id="handoffGo">Show the ${SIDE[side]}'s view</button></div>`;
+  m.classList.add('open');
+  return new Promise(res => { $('#handoffGo').onclick = () => { m.classList.remove('open'); S.viewer = side; render(); res(); }; $('#handoffGo').focus(); });
+}
+
+/** Let a human plan a deployment. Resolves true when locked in, false if cancelled. */
+function humanPlan(side, isShift, forced) {
+  const g = S.g;
+  if (!RB.startPlan(g, side, isShift)) return Promise.resolve(false);
+  S.stage = 'plan'; S.selected = null; S.planForced = !!forced;
+  S.planType = (RB.typesFor(g.cfg, side)[0] || {}).key;
+  banner(isShift ? `${SIDE[side]}: plan reinforcements in secret` : `${SIDE[side]}: plan your opening deployment in secret`);
+  render();
+  return new Promise(res => { S.planDone = res; });
+}
+function endPlan(locked) {
+  const done = S.planDone; S.planDone = null;
+  if (locked) { const pl = RB.commitPlan(S.g); banner(pl.shift ? `Plan locked in. It arrives at the start of round ${pl.arriveRound}.` : 'Opening deployment locked in', 2000); }
+  else RB.cancelPlan(S.g);
+  S.stage = S.g.round === 1 && !S.log.some(gr => gr.title === 'Round 1') ? 'setup' : 'play';
+  render();
+  if (done) done(locked);
+}
+
+async function nextTurn() {
+  const g = S.g, tok = S.token;
+  if (g.winner) { showGameOver(); return; }
+  const side = g.phase;
+  S.selected = null;
+  S.orders = {};
+  if (S.humans[side]) {
+    await handoff(side); if (tok !== S.token) return;
+    if (RB.mustShift(g, side)) {
+      banner('All your units are gone. You must plan your next Strategy Shift now.', 2600);
+      await humanPlan(side, true, true); if (tok !== S.token) return;
+    }
+    S.stage = 'play';
+    if (!hotseat()) banner('Your turn: give orders');
+    render();
+    return;
+  }
+  render();
+  await sleep(delay() * 0.5);
+  while (S.paused && tok === S.token) await sleep(120);
+  if (tok !== S.token) return;
+  // The AI plans reinforcements in secret: nothing is logged until they arrive.
+  if (RB.aiWantsShift(g, side)) { RB.startPlan(g, side, true); RB.aiPlan(g, side, settings.defPolicy); RB.commitPlan(g); render(); }
+  S.orders = RB.aiOrders(g, side, settings.defPolicy);
+  render();
+  await sleep(delay());
+  if (tok !== S.token) return;
+  await resolve();
+}
+
+async function resolve() {
+  const g = S.g, tok = S.token;
+  S.busy = true; S.selected = null;
+  const events = RB.resolvePhase(g, S.orders);
+  S.orders = {};
+  playFx(events);
+  renderUnits(); renderOrders(); renderHighlights();
+  logEvents(events);
+  renderPanel();
+  await sleep(delay() * 1.1);
+  if (tok !== S.token) return;
+  S.busy = false;
+  render();
+  nextTurn();
+}
+
+/* ---------------- board geometry ---------------- */
+const R = 5.05, TITLE = 1.0, GAP = 0.7;
+function computeLayout() {
+  const wrap = $('#boardWrap').getBoundingClientRect();
+  // phones and narrow windows stack the layers; wide windows put them side by side
+  const side = window.innerWidth > 900 && (!wrap.width || wrap.width / Math.max(1, wrap.height) >= 1.25);
+  if (side) return { side: true, U: [R, TITLE + R], L: [3 * R + GAP, TITLE + R], w: 4 * R + GAP, h: 2 * R + TITLE };
+  return { side: false, U: [R, TITLE + R], L: [R, 2 * TITLE + 3 * R + GAP], w: 2 * R, h: 4 * R + 2 * TITLE + GAP };
+}
+function P(id) { const n = node(id), c = S.layout[n.layer]; return [c[0] + n.x, c[1] + n.y]; }
+
+let L = {};
+function drawBoard() {
+  const svg = $('#board'); svg.innerHTML = '';
+  const g = S.g;
+  S.layout = computeLayout();
+  const lay = S.layout;
+  svg.setAttribute('viewBox', `0 0 ${lay.w} ${lay.h}`);
+  svg.classList.toggle('stacked', !lay.side);
+  const defs = el('defs', {}, svg);
+  const m = el('marker', { id: 'arrow', viewBox: '0 0 10 10', refX: 6, refY: 5, markerWidth: 5, markerHeight: 5, orient: 'auto-start-reverse' }, defs);
+  el('path', { d: 'M0,0 L10,5 L0,10 z', fill: 'context-stroke' }, m);
+  L.bg = el('g', {}, svg); L.edges = el('g', {}, svg); L.nodes = el('g', {}, svg); L.shadow = el('g', {}, svg); L.plan = el('g', {}, svg);
+  L.hl = el('g', {}, svg); L.orders = el('g', {}, svg); L.units = el('g', {}, svg); L.fx = el('g', {}, svg); L.hit = el('g', {}, svg);
+  for (const layer of ['U', 'L']) {
+    const [cx, cy] = lay[layer];
+    el('circle', { cx, cy, r: R - 0.05, class: layer === 'U' ? 'sky' : 'ground' }, L.bg);
+    const t = el('text', { x: cx, y: cy - R - 0.32, class: 'layerTitle' }, L.bg);
+    t.textContent = layer === 'U' ? 'Upper layer (air)' : 'Lower layer (ground)';
+    if (layer === 'U') {
+      el('circle', { cx, cy, r: 1, class: 'noRing' }, L.bg);
+      const n = el('text', { x: cx, y: cy, class: 'holeText' }, L.bg); n.textContent = 'no Ring 1';
+    } else {
+      el('circle', { cx, cy, r: .5, class: 'hole' }, L.bg);
+      L.hold = el('g', {}, L.bg);
+      L.holdText = el('text', { x: cx, y: cy, class: 'holeText' }, L.bg);
+    }
+  }
+  for (const layer of ['L', 'U']) for (const [a, b] of g.board.edges[layer]) {
+    const na = node(a), nb = node(b), [x1, y1] = P(a), [x2, y2] = P(b), same = na.ring === nb.ring;
+    el('line', { x1, y1, x2, y2, class: 'edge' + (same ? '' : ' cross'), stroke: same ? RING_COLORS[na.ring - 1] : null, 'stroke-opacity': same ? .55 : null }, L.edges);
+  }
+  for (const n of g.board.nodes) {
+    const [x, y] = P(n.id), c = RING_COLORS[n.ring - 1];
+    el('circle', { cx: x, cy: y, r: .27, class: 'node', fill: '#15212c', stroke: c }, L.nodes);
+    el('circle', { cx: x, cy: y, r: .27, fill: c, 'fill-opacity': .16, 'pointer-events': 'none' }, L.nodes);
+    const hit = el('circle', { cx: x, cy: y, r: .36, class: 'nodeHit', 'data-node': n.id }, L.hit);
+    hit.addEventListener('mouseenter', () => { S.hoverNode = n.id; renderTip(); });
+    hit.addEventListener('mouseleave', () => { if (S.hoverNode === n.id) { S.hoverNode = null; renderTip(); } });
+    hit.addEventListener('click', () => onNodeClick(n.id));
+  }
+  renderUnits();
+}
+
+let resizeTimer;
+window.addEventListener('resize', () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => { if (S.g && computeLayout().side !== S.layout.side) { drawBoard(); render(); } }, 150);
+});
+
+/* ---------------- units ---------------- */
+function hexPoints(r) { return Array.from({ length: 6 }, (_, i) => { const a = Math.PI / 6 + i * Math.PI / 3; return `${(r * Math.cos(a)).toFixed(3)},${(r * Math.sin(a)).toFixed(3)}`; }).join(' '); }
+function unitShape(u, parent) {
+  const k = RB.kindOf(S.g, u), cls = `body ${u.side}`;
+  if (k === 'turret') el('polygon', { points: hexPoints(.22), class: cls + ' turret' }, parent);
+  else if (k === 'glider') el('polygon', { points: u.side === 'A' ? '0,-.24 .23,.15 -.23,.15' : '0,.24 .23,-.15 -.23,-.15', class: cls }, parent);
+  else if (u.side === 'A') el('circle', { r: .19, class: cls }, parent);
+  else el('rect', { x: -.17, y: -.17, width: .34, height: .34, rx: .05, class: cls }, parent);
+}
+
+function renderUnits() {
+  const g = S.g, seen = new Set();
+  for (const u of g.units) {
+    seen.add(String(u.id));
+    let grp = L.units.querySelector(`[data-unit="${u.id}"]`);
+    const [x, y] = P(u.node);
+    if (!grp) {
+      grp = el('g', { class: 'unit', 'data-unit': u.id }, L.units);
+      unitShape(u, grp);
+      const tx = el('text', { class: 'glyph', y: kind(u) === 'glider' ? (u.side === 'A' ? .04 : -.03) : 0 }, grp); tx.textContent = tOf(u).letter;
+      if (kind(u) !== 'turret') {
+        el('circle', { r: .25, class: 'hpbg' }, grp);
+        el('circle', { r: .25, class: 'hp', transform: 'rotate(-90)' }, grp);
+      }
+      const badge = el('g', { class: 'dropBadge', transform: 'translate(.24,-.24)' }, grp);
+      el('circle', { r: .14 }, badge); el('text', {}, badge);
+      grp.style.transform = `translate(${x}px, ${y}px)`;
+    }
+    grp.style.transform = `translate(${x}px, ${y}px)`;
+    const hp = grp.querySelector('.hp');
+    if (hp) {
+      const C = 2 * Math.PI * .25, frac = u.hp / u.maxHp;
+      hp.setAttribute('stroke-dasharray', `${C * frac} ${C}`);
+      hp.setAttribute('stroke', frac > .5 ? (u.side === 'A' ? 'var(--atk)' : 'var(--def)') : frac > .25 ? 'var(--r3)' : 'var(--hit)');
+    }
+    const badge = grp.querySelector('.dropBadge');
+    badge.style.display = u.dropping ? '' : 'none';
+    if (u.dropping) badge.querySelector('text').textContent = Math.max(0, u.dropping.landRound - g.round);
+    grp.classList.toggle('falling', !!u.dropping);
+    const humanTurn = S.stage === 'play' && S.humans[g.phase] && u.side === g.phase;
+    grp.classList.toggle('done', !!(humanTurn && S.orders[u.id]));
+  }
+  L.units.querySelectorAll('[data-unit]').forEach(n => { if (!seen.has(n.dataset.unit)) n.remove(); });
+  renderShadows();
+  renderPlans();
+  renderHold();
+}
+
+/** Secret plans as see-through markers, only for the sides allowed to see them. */
+function renderPlans() {
+  const g = S.g; L.plan.innerHTML = '';
+  for (const side of visibleSides()) {
+    const sets = [];
+    if (g.planning && g.planning.side === side) sets.push({ units: g.planning.units, label: null });
+    if (g.plans[side]) sets.push({ units: g.plans[side].units, label: g.plans[side].arriveRound });
+    for (const set of sets) for (const x of set.units) {
+      const t = g.cfg.unitTypes[x.type]; if (!t) continue;
+      const [cx, cy] = P(x.node);
+      const grp = el('g', { class: 'unit planned', transform: `translate(${cx},${cy})` }, L.plan);
+      unitShape({ side, type: x.type }, grp);
+      const tx = el('text', { class: 'glyph', y: t.kind === 'glider' ? (side === 'A' ? .04 : -.03) : 0 }, grp); tx.textContent = t.letter;
+      if (side === 'A' && t.kind === 'troop') {
+        const [bx, by] = P(node(x.node).below);
+        el('circle', { cx: bx, cy: by, r: .31, class: 'shadow planned' }, L.plan);
+        const s2 = el('text', { x: bx, y: by + .02, class: 'shadowText' }, L.plan); s2.textContent = `↓${g.cfg.dropRounds[node(x.node).ring]}`;
+      }
+    }
+    if (g.plans[side] && g.plans[side].units.length) {
+      const [cx, cy] = S.layout[side === 'A' ? 'U' : 'L'];
+      const t = el('text', { x: cx, y: cy + R + .55, class: 'planNote' }, L.plan);
+      t.textContent = `${SIDE[side]} plan, secret: arrives start of round ${g.plans[side].arriveRound}`;
+    }
+  }
+}
+
+/** Ghost markers on the ground where falling troops will land. */
+function renderShadows() {
+  const g = S.g; L.shadow.innerHTML = '';
+  for (const u of RB.alive(g, 'A')) {
+    if (!u.dropping) continue;
+    const below = node(u.node).below, [x, y] = P(below);
+    const n = Math.max(0, u.dropping.landRound - g.round);
+    el('circle', { cx: x, cy: y, r: .31, class: 'shadow' }, L.shadow);
+    const t = el('text', { x, y: y + .02, class: 'shadowText' }, L.shadow); t.textContent = `↓${n}`;
+  }
+}
+
+function renderHold() {
+  const g = S.g; if (!L.hold) return; L.hold.innerHTML = '';
+  const [cx, cy] = S.layout.L, n = g.cfg.winStreak, gap = .18, span = (2 * Math.PI - gap * n) / n, r = .62;
+  for (let i = 0; i < n; i++) {
+    const a0 = -Math.PI / 2 + i * (span + gap) + gap / 2, a1 = a0 + span;
+    const d = `M ${cx + r * Math.cos(a0)} ${cy + r * Math.sin(a0)} A ${r} ${r} 0 ${span > Math.PI ? 1 : 0} 1 ${cx + r * Math.cos(a1)} ${cy + r * Math.sin(a1)}`;
+    el('path', { d, class: 'holeArc', stroke: i < g.streak ? 'var(--r1)' : 'rgba(255,255,255,.08)' }, L.hold);
+  }
+  L.holdText.textContent = ['menu', 'setup'].includes(S.stage) ? 'Ring 1' : `R${g.round}`;
+}
+
+/* ---------------- orders and highlights ---------------- */
+function arrowLine(parent, a, b, cls, shorten) {
+  const [ax, ay] = P(a), [bx, by] = P(b), dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy) || 1;
+  return el('line', { x1: ax + dx / len * .26, y1: ay + dy / len * .26, x2: bx - dx / len * shorten, y2: by - dy / len * shorten, class: cls, 'marker-end': 'url(#arrow)' }, parent);
+}
+
+function renderOrders() {
+  const g = S.g; L.orders.innerHTML = '';
+  const troopHits = {}, turretHits = {};
+  for (const id in S.orders) {
+    const o = S.orders[id], u = g.units.find(x => x.id === +id);
+    if (!u || o.kind !== 'attack') continue;
+    if (kind(u) === 'troop') troopHits[o.target] = (troopHits[o.target] || 0) + 1;
+    if (kind(u) === 'turret') (turretHits[o.target] = turretHits[o.target] || []).push(tOf(u).letter);
+  }
+  for (const id in S.orders) {
+    const u = g.units.find(x => x.id === +id), o = S.orders[id];
+    if (!u) continue;
+    if (o.kind === 'move') {
+      const pts = [u.node, ...o.path];
+      for (let i = 0; i < pts.length - 1; i++) arrowLine(L.orders, pts[i], pts[i + 1], `ord-move ${u.side}`, i === pts.length - 2 ? .3 : .26);
+    } else if (o.kind === 'attack' && kind(u) !== 'turret') {
+      const t = g.units.find(x => x.id === o.target);
+      if (t) arrowLine(L.orders, u.node, t.node, 'ord-atk', .3);
+    }
+  }
+  for (const tid in turretHits) {
+    const t = g.units.find(x => x.id === +tid); if (!t) continue;
+    const [x, y] = P(t.node);
+    el('circle', { cx: x, cy: y, r: .38, class: 'crosshair' }, L.orders);
+    el('path', { d: `M${x - .52} ${y}h.2M${x + .32} ${y}h.2M${x} ${y - .52}v.2M${x} ${y + .32}v.2`, class: 'crosshair' }, L.orders);
+    el('text', { x, y: y + .68, class: 'flank' }, L.orders).textContent = 'turret ' + turretHits[tid].join(' ');
+  }
+  for (const tid in troopHits) if (troopHits[tid] >= 2 && g.cfg.flankBonus) {
+    const t = g.units.find(x => x.id === +tid); if (!t) continue;
+    const [x, y] = P(t.node);
+    el('text', { x, y: y - .42, class: 'flank' }, L.orders).textContent = `flank +${(troopHits[tid] - 1) * g.cfg.flankBonus} each`;
+  }
+  renderShadows();
+}
+
+/** Nodes your own units will hold after this phase's orders (so two units can't be sent to one node). */
+function plannedTaken(exceptId) {
+  const g = S.g, set = new Set();
+  for (const u of RB.alive(g, g.phase)) {
+    if (u.id === exceptId) continue;
+    const o = S.orders[u.id];
+    if (o && o.kind === 'move') set.add(o.path[o.path.length - 1]); else set.add(u.node);
+  }
+  return set;
+}
+
+function selectionOptions() {
+  const g = S.g, u = g.units.find(x => x.id === S.selected);
+  if (!u) return null;
+  const reach = RB.reachable(g, u), taken = plannedTaken(u.id);
+  for (const [n] of reach) { const occ = RB.unitAt(g, n); if (taken.has(n) && !(occ && occ.side !== u.side)) reach.delete(n); }
+  return { u, reach, targets: RB.attackTargets(g, u) };
+}
+
+function renderHighlights() {
+  const g = S.g; L.hl.innerHTML = '';
+  if (S.stage === 'plan' && g.planning) {
+    const t = g.cfg.unitTypes[S.planType];
+    if (t && RB.planLeft(g) >= t.cost[g.planning.side]) for (const n of g.board.nodes) if (RB.planOk(g, t.key, n.id)) {
+      const [x, y] = P(n.id); el('circle', { cx: x, cy: y, r: .27, class: 'hl-place' }, L.hl);
+    }
+    return;
+  }
+  const opt = S.stage === 'play' && !S.busy && selectionOptions();
+  if (!opt) return;
+  const [sx, sy] = P(opt.u.node);
+  el('circle', { cx: sx, cy: sy, r: .34, class: 'hl-sel' }, L.hl);
+  for (const [n] of opt.reach) { const [x, y] = P(n); el('circle', { cx: x, cy: y, r: .31, class: 'hl-reach' }, L.hl); }
+  for (const t of opt.targets) { const [x, y] = P(t.node); el('circle', { cx: x, cy: y, r: .36, class: 'hl-target' }, L.hl); }
+}
+
+/* ---------------- effects ---------------- */
+function floatText(x, y, text, cls, delayMs) {
+  const t = el('text', { x, y, class: 'float ' + cls }, L.fx);
+  t.textContent = text;
+  if (delayMs) { t.style.animationDelay = delayMs + 'ms'; t.style.opacity = 0; t.style.animationFillMode = 'both'; }
+  setTimeout(() => t.remove(), 1400 + (delayMs || 0));
+}
+function ghost(nodeId, side, cls) {
+  const [x, y] = P(nodeId);
+  const gh = el('g', { class: 'ghost ' + (cls || ''), 'transform-origin': `${x} ${y}` }, L.fx);
+  el('circle', { cx: x, cy: y, r: .21, fill: side === 'A' ? 'var(--atk)' : 'var(--def)' }, gh);
+  setTimeout(() => gh.remove(), 900);
+}
+function playFx(events) {
+  for (const e of events) {
+    if (e.type === 'attack') {
+      const [ax, ay] = P(e.from), [tx, ty] = P(e.to);
+      const fl = el('line', { x1: ax, y1: ay, x2: tx, y2: ty, class: 'flash' + (e.kind === 'turret' ? ' turretShot' : '') }, L.fx);
+      setTimeout(() => fl.remove(), 800);
+      floatText(tx + (Math.random() - .5) * .2, ty - .1, e.hit ? (e.dmg === 'destroyed' ? 'destroyed' : `−${e.dmg}`) : 'miss', e.hit ? 'hit' : 'miss');
+      if (e.recoil) floatText(ax, ay - .1, `−${e.recoil}`, 'recoil', 150);
+    } else if (e.type === 'death') ghost(e.node, e.side);
+    else if (e.type === 'crush') { ghost(e.node, e.side, 'crush'); const [x, y] = P(e.node); floatText(x, y - .1, 'crushed', 'hit', 200); }
+    else if (e.type === 'overrun') { const [x, y] = P(e.node); floatText(x, y - .1, 'overrun', 'hit'); }
+    else if (e.type === 'land') { const [x, y] = P(e.to); floatText(x, y - .3, 'landed', 'miss', 250); }
+  }
+}
+
+/* ---------------- interaction ---------------- */
+function onNodeClick(nodeId) {
+  const g = S.g;
+  if (!g) return;
+  if (S.stage === 'plan' && g.planning) {
+    const side = g.planning.side, occ = RB.unitAt(g, nodeId);
+    if (RB.planRemove(g, nodeId)) { render(); return; }
+    const t = g.cfg.unitTypes[S.planType];
+    if (!t) return;
+    if (RB.planAdd(g, t.key, nodeId)) { render(); return; }
+    if (RB.planOk(g, t.key, nodeId)) banner(`Not enough BP left for a ${t.name.toLowerCase()}`, 1600);
+    else if (!occ) banner(`${side === 'A' ? 'Attacker' : 'Defender'} ${t.name.toLowerCase()}s go on the ${RB.placeLayer(t, side) === 'U' ? 'upper' : 'lower'} layer`, 1600);
+    return;
+  }
+  if (S.stage !== 'play' || S.busy || !S.humans[g.phase]) return;
+  const side = g.phase, here = RB.unitAt(g, nodeId), opt = selectionOptions();
+  if (opt) {
+    if (here && here.side !== side && opt.targets.includes(here)) { S.orders[opt.u.id] = { kind: 'attack', target: here.id }; S.selected = null; render(); return; }
+    if (opt.reach.has(nodeId)) { S.orders[opt.u.id] = { kind: 'move', path: opt.reach.get(nodeId) }; S.selected = null; render(); return; }
+  }
+  if (here && here.side === side) {
+    if (opt && opt.u === here) { S.selected = null; render(); return; }
+    if (here.dropping) { banner('Falling troops can\'t act until they land', 1600); return; }
+    delete S.orders[here.id];
+    S.selected = here.id; render(); return;
+  }
+  S.selected = null; render();
+}
+
+function autoOrders() {
+  if (S.busy || S.stage !== 'play' || !S.humans[S.g.phase]) return;
+  const g = S.g, ai = RB.aiOrders(g, g.phase, settings.defPolicy);
+  for (const id in ai) if (!S.orders[id]) {
+    const o = ai[id];
+    if (o.kind === 'move') { const dest = o.path[o.path.length - 1], occ = RB.unitAt(g, dest); if (plannedTaken(+id).has(dest) && !(occ && occ.side !== g.phase)) continue; }
+    S.orders[id] = o;
+  }
+  S.selected = null; render();
+}
+
+function endPhase() {
+  if (S.stage !== 'play' || S.busy || !S.humans[S.g.phase]) return;
+  resolve();
+}
+
+async function planReinforcements() {
+  const g = S.g, side = g.phase;
+  if (S.stage !== 'play' || S.busy || !S.humans[side] || !RB.canPlan(g, side)) return;
+  await humanPlan(side, true, false);
+}
+
+/* ---------------- logging ---------------- */
+function logLine(html, cls) {
+  if (cls === 'rnd' || !S.log.length) S.log.push({ title: cls === 'rnd' ? html : 'Setup', lines: [] });
+  if (cls !== 'rnd') S.log[S.log.length - 1].lines.push(html);
+  if (S.log.length > 60) S.log.shift();
+}
+const short = name => esc(name.replace(/^(Attacker|Defender) /, ''));
+const sideSpan = (side, name) => `<span class="${side}">${short(name)}</span>`;
+function diceText(e) {
+  const a = e.A;
+  const rr = a.reroll ? ` (rerolled ${a.reroll.from}→${a.reroll.to})` : '';
+  const mod = e.atkSpec.mod ? (e.atkSpec.mod > 0 ? ` +${e.atkSpec.mod}` : ` −${-e.atkSpec.mod}`) : '';
+  const fl = e.flank ? ` +${e.flank} flank` : '';
+  return `${a.dice.join('+')}${rr}${mod}${fl} = ${e.total} vs ${e.D.dice.join('+')} = ${e.D.total}`;
+}
+function logEvents(events, opening) {
+  const g = S.g, moves = [];
+  for (const e of events) {
+    if (e.type === 'attack') {
+      logLine(`${sideSpan(e.side, e.aName)} ${e.hit ? '<span class="hit">hits</span>' : 'misses'} ${sideSpan(e.side === 'A' ? 'D' : 'A', e.tName)}: ` +
+        `<span class="muted">${diceText(e)}</span>${e.hit ? (e.dmg === 'destroyed' ? ', destroyed' : `, ${e.dmg} damage`) : ''}${e.recoil ? ` <span class="muted">(recoil ${e.recoil})</span>` : ''}`);
+    } else if (e.type === 'death') logLine(`<span class="hit">${esc(e.name)} destroyed.</span>`);
+    else if (e.type === 'move') moves.push(`${short(e.name)} ${node(e.from).name}→${node(e.to).name}`);
+    else if (e.type === 'blocked') logLine(`<span class="muted">${short(e.name)} was blocked at ${node(e.node).name}.</span>`);
+    else if (e.type === 'land') logLine(`${sideSpan('A', e.name)} lands on ${node(e.to).name}.`);
+    else if (e.type === 'crush') logLine(`<span class="hit">${esc(e.name)} is crushed by the landing.</span>`);
+    else if (e.type === 'overrun') logLine(`${sideSpan('A', e.name)} <span class="hit">overruns ${esc(e.tName)}</span> at ${node(e.node).name}.`);
+    else if (e.type === 'arrive') {
+      const what = opening ? 'opening deployment is revealed' : `reinforcements arrive (Strategy Shift, ${g.shifts[e.side]} left)`;
+      let line = `<span class="${e.side}">${SIDE[e.side]}</span> ${what}: ${e.placed} unit${e.placed === 1 ? '' : 's'}.`;
+      if (e.refunded.length) {
+        const clash = e.refunded.filter(r => r.clash).length;
+        line += ` <span class="muted">${e.refunded.length} bumped${clash ? ` (${clash} by the Defender taking the same node)` : ''}; the BP carries over to the next deployment.</span>`;
+      }
+      logLine(line);
+    }
+    else if (e.type === 'holdPaused') logLine(`<span class="muted">Nobody holds Ring 1 this round. The hold count stays at ${e.streak} of ${g.cfg.winStreak}.</span>`);
+    else if (e.type === 'hold') logLine(`<span class="hit">Attackers hold Ring 1 (${e.streak} of ${g.cfg.winStreak}).</span>`);
+    else if (e.type === 'holdLost') logLine('<span class="good">The Defender broke the hold on Ring 1.</span>');
+    else if (e.type === 'phase' && e.phase === 'A') logLine(`Round ${e.round}`, 'rnd');
+  }
+  if (moves.length) logLine(`<span class="muted">Moved: ${moves.join(', ')}</span>`);
+}
+
+/* ---------------- side panel ---------------- */
+function forceBlock(side) {
+  const g = S.g, us = RB.alive(g, side), fighters = us.filter(u => kind(u) !== 'turret');
+  const hp = fighters.reduce((s, u) => s + u.hp, 0), max = fighters.reduce((s, u) => s + u.maxHp, 0) || 1;
+  const count = k => us.filter(u => kind(u) === k).length;
+  const air = us.filter(u => node(u.node).layer === 'U').length;
+  const sees = visibleSides().includes(side);
+  const shifts = sees ? g.shifts[side] : g.shiftsShown[side];
+  const plan = sees && g.plans[side] ? `<span class="line plan">Secret plan: ${g.plans[side].units.length} units, round ${g.plans[side].arriveRound}</span>` : '';
+  const who = S.humans[side] ? (S.humans.A && S.humans.D ? '' : ' (you)') : ' (AI)';
+  const parts = [`${count('troop')} troops`, count('glider') ? `${count('glider')} gliders` : '', count('turret') ? `${count('turret')} turrets` : ''].filter(Boolean).join(', ');
+  return `<div class="force"><span><i class="sw ${side}"></i>${SIDE[side]}${who}</span>
+    <b>${us.length} <span>units</span></b><span class="line">${parts}</span><span class="line">${air} in the air</span>
+    <span class="line">Strategy Shifts left: ${shifts}</span>${plan}
+    <div class="hpbar"><i style="width:${Math.round(100 * hp / max)}%;background:var(--${side === 'A' ? 'atk' : 'def'})"></i></div></div>`;
+}
+
+function typeLine(t, side) {
+  const where = RB.placeLayer(t, side) === 'U' ? 'upper layer' + (side === 'A' && t.kind === 'troop' ? ', falling as soon as it arrives' : '') : 'lower layer';
+  const stats = t.kind === 'turret' ? `Fires ${RB.describeAtk(t.atk)} at any unit in the air` : `${t.hp} HP, attack ${RB.describeAtk(t.atk)}, defense ${t.def}d6, moves ${t.move}`;
+  return `${stats}. Placed on the ${where}.`;
+}
+
+function renderPanel() {
+  const g = S.g, P_ = $('#panel');
+  if (!g) { P_.innerHTML = ''; return; }
+  let h = '';
+  if (S.stage === 'plan' && g.planning) {
+    const pl = g.planning, side = pl.side, left = RB.planLeft(g);
+    const arrive = pl.shift ? `the start of round ${g.round + 1}` : 'the start of round 1';
+    h += `<div class="sect"><div class="turnline"><i class="sw ${side}"></i>${pl.shift ? 'Plan reinforcements' : 'Plan your opening deployment'}
+      <span class="who">Secret from your opponent. Arrives at ${arrive}, revealed at the same moment as anything the other side has planned. If both sides pick the same node, the Defender gets it.${side === 'A' ? ' Troops start falling as soon as they arrive and can’t move until they land.' : ''}</span></div></div>`;
+    h += `<div class="sect"><div class="budget">${RB.planSpent(g)} of ${pl.budget} BP planned, ${left} left${pl.credit ? ` (includes ${pl.credit} BP carried over)` : ''}${pl.shift ? '. Unspent BP is lost.' : ''}</div><div class="types">`;
+    for (const t of RB.typesFor(g.cfg, side)) {
+      h += `<button class="type${S.planType === t.key ? ' sel' : ''}" data-type="${t.key}" ${t.cost[side] > left ? 'disabled' : ''}><b>${esc(t.name)} <span class="muted">(${esc(t.letter)})</span></b><span>${t.cost[side]} BP</span>
+        <small>${typeLine(t, side)}</small></button>`;
+    }
+    if (!RB.typesFor(g.cfg, side).length) h += `<p class="hint">No unit types are available to the ${SIDE[side]}. Add one on the start screen.</p>`;
+    h += `</div><p class="hint">Pick a unit type, then click a highlighted node. Click a planned unit to take it back.</p>
+      <div class="row"><button class="btn" id="autoPlan">Fill in with AI</button><button class="btn" id="clearPlan">Clear</button>
+      ${pl.shift && !S.planForced ? '<button class="btn" id="cancelPlan">Cancel</button>' : ''}
+      <button class="btn primary" id="lockPlan">Lock in plan</button></div></div>`;
+    h += `<div class="sect"><div class="forces">${forceBlock('A')}${forceBlock('D')}</div></div>`;
+  } else if (S.stage === 'setup') {
+    h += `<div class="sect"><div class="turnline">Setting up<span class="who">Both sides are planning their opening deployments in secret.</span></div></div>`;
+  } else {
+    const side = g.phase, human = S.humans[side];
+    const who = g.winner ? `${SIDE[g.winner]} wins` : human ? (S.humans.A && S.humans.D ? `${SIDE[side]} player, give orders` : 'Your orders') : 'AI is thinking';
+    h += `<div class="sect"><div class="turnline">Round ${g.round} <span style="color:var(--muted);font-weight:400">of ${g.cfg.roundCap}</span>
+      <span class="who"><i class="sw ${side}"></i>${SIDE[side]} phase: ${who}</span></div>
+      <div class="pips">Ring 1 hold ${Array.from({ length: g.cfg.winStreak }, (_, i) => `<i class="pip${i < g.streak ? ' on' : ''}"></i>`).join('')} ${g.streak} of ${g.cfg.winStreak} rounds</div></div>`;
+    h += `<div class="sect"><div class="forces">${forceBlock('A')}${forceBlock('D')}</div></div>`;
+    if (human && !g.winner && S.stage === 'play') {
+      const mine = RB.alive(g, side).filter(u => !u.dropping), n = mine.filter(u => S.orders[u.id]).length;
+      const sel = g.units.find(x => x.id === S.selected);
+      const hint = side === 'A'
+        ? 'Click a unit, then a highlighted node to move or a red-ringed enemy to attack. Falling troops can’t act until they land.'
+        : 'Click a unit, then a highlighted node to move or a red-ringed enemy to attack. Turrets can target any Attacker unit in the air.';
+      h += `<div class="sect"><p class="hint">${hint}</p>
+        <div class="budget">${n} of ${mine.length} units have orders</div>
+        <div class="row">
+        <button class="btn" id="autoOrd">Fill in with AI</button><button class="btn" id="clearOrd">Clear</button>
+        ${RB.canPlan(g, side) ? `<button class="btn" id="shiftBtn">Plan reinforcements (${g.shifts[side]} Shift${g.shifts[side] === 1 ? '' : 's'} left)</button>` : ''}
+        <button class="btn primary" id="endPhase" ${S.busy ? 'disabled' : ''}>End phase</button></div>
+        ${g.plans[side] ? `<div class="budget">Reinforcements planned: they arrive at the start of round ${g.plans[side].arriveRound}.</div>` : ''}
+        <div class="kbd">Enter ends the phase, A fills in orders, Esc deselects.</div></div>`;
+    } else if (!g.winner && S.stage === 'play') {
+      h += `<div class="sect"><div class="row">${!S.humans.A && !S.humans.D ? `<button class="btn" id="pause">${S.paused ? 'Resume' : 'Pause'}</button>` : ''}
+        <label style="font-size:14px;color:var(--muted)">AI speed <select id="speed" class="btn small">${Object.keys(SPEEDS).map(k => `<option ${settings.speed === k ? 'selected' : ''}>${k}</option>`).join('')}</select></label></div></div>`;
+    }
+    h += `<div id="inspectSlot">${inspector()}</div>`;
+  }
+  h += `<div class="sect" id="log"><h2>Battle log</h2>${S.log.slice().reverse().map(gr => `<p class="rnd">${gr.title}</p>${gr.lines.map(l => `<p>${l}</p>`).join('') || '<p class="muted">No actions yet.</p>'}`).join('')}</div>`;
+  P_.innerHTML = h;
+  bindPanel();
+}
+
+function inspector() {
+  const g = S.g;
+  const sel = S.selected ? g.units.find(x => x.id === S.selected) : null;
+  const hov = S.hoverNode != null ? RB.unitAt(g, S.hoverNode) : null;
+  const u = sel || hov;
+  if (!u) return '';
+  const t = tOf(u), n = node(u.node);
+  let h = `<div class="sect inspect"><h2>${sel ? 'Selected unit' : 'Unit'}</h2><dl>
+    <dt>Unit</dt><dd><i class="sw ${u.side}"></i>${SIDE[u.side]} ${esc(t.name)} #${u.id}</dd>`;
+  if (t.kind !== 'turret') h += `<dt>Health</dt><dd>${u.hp} of ${u.maxHp}</dd><dt>Defense</dt><dd>${t.def}d6, moves ${t.move}</dd>`;
+  h += `<dt>Attack</dt><dd>${RB.describeAtk(t.atk)}${t.kind === 'turret' ? ', any range, air targets only' : ''}</dd>
+    <dt>Position</dt><dd>${n.name}, ${n.nbrs.length} paths</dd>`;
+  if (u.dropping) h += `<dt>Falling</dt><dd>Lands on ${node(n.below).name} at the start of round ${u.dropping.landRound}</dd>`;
+  if (sel && hov && hov.side !== sel.side && RB.attackTargets(g, sel).includes(hov)) {
+    const ht = tOf(hov);
+    let bonus = 0;
+    if (t.kind === 'troop') {
+      const others = Object.entries(S.orders).filter(([oid, o]) => +oid !== sel.id && o.kind === 'attack' && o.target === hov.id && kind(g.units.find(x => x.id === +oid)) === 'troop').length;
+      bonus = others * g.cfg.flankBonus;
+    }
+    const hit = RB.killProb(Object.assign({}, t.atk, { kill: false }), ht.def, 1, bonus);
+    const kill = RB.killProb(t.atk, ht.def, hov.hp, bonus);
+    h += `<dt>Odds</dt><dd>vs #${hov.id}: hit ${pct(hit)}, destroy ${pct(kill)}${bonus ? ` (flank +${bonus})` : ''}</dd>`;
+  }
+  return h + '</dl></div>';
+}
+
+let emptyWarned = false;
+function bindPanel() {
+  const on = (id, fn) => { const b = document.getElementById(id); if (b) b.onclick = fn; };
+  document.querySelectorAll('[data-type]').forEach(b => b.onclick = () => { S.planType = b.dataset.type; render(); });
+  on('autoPlan', () => { RB.aiPlan(S.g, S.g.planning.side, settings.defPolicy); render(); });
+  on('clearPlan', () => { S.g.planning.units = []; render(); });
+  on('cancelPlan', () => endPlan(false));
+  on('lockPlan', () => {
+    if (!S.g.planning.units.length && !emptyWarned) { emptyWarned = true; banner('Your plan is empty. Press Lock in again to deploy nothing.', 2400); return; }
+    emptyWarned = false; endPlan(true);
+  });
+  on('autoOrd', autoOrders);
+  on('clearOrd', () => { S.orders = {}; S.selected = null; render(); });
+  on('shiftBtn', planReinforcements);
+  on('endPhase', endPhase);
+  on('pause', () => { S.paused = !S.paused; renderPanel(); });
+  const sp = document.getElementById('speed');
+  if (sp) sp.onchange = () => { settings.speed = sp.value; saveSettings(); };
+}
+function renderTip() {
+  const g = S.g, tip = $('#hoverTip');
+  if (!g || S.hoverNode == null) tip.textContent = '';
+  else {
+    const n = node(S.hoverNode);
+    const land = n.layer === 'L' && n.above != null ? RB.alive(g, 'A').find(u => u.node === n.above && u.dropping) : null;
+    tip.textContent = `${n.name}: ${n.layer === 'U' ? 'upper' : 'lower'} layer, ring ${n.ring} (${RB.RING_COLOR_NAMES[n.ring - 1]}), ${n.nbrs.length} paths` +
+      (n.layer === 'U' ? `. A drop from here takes ${g.cfg.dropRounds[n.ring]} round${g.cfg.dropRounds[n.ring] > 1 ? 's' : ''}` : '') +
+      (land ? `. A troop lands here at the start of round ${land.dropping.landRound}` : '');
+  }
+  const slot = document.getElementById('inspectSlot');
+  if (slot && S.stage === 'play') slot.innerHTML = inspector();
+}
+
+function render() {
+  if (!S.g) return;
+  renderUnits(); renderOrders(); renderHighlights(); renderPanel();
+}
+
+let bannerTimer;
+function banner(text, ms) {
+  const b = $('#banner'); b.textContent = text; b.classList.add('show');
+  clearTimeout(bannerTimer); bannerTimer = setTimeout(() => b.classList.remove('show'), ms || 2200);
+}
+
+/* ---------------- start screen and settings ---------------- */
+function closeModals() { document.querySelectorAll('.modal').forEach(m => m.classList.remove('open')); }
+
+const UNIT_COLS = [
+  ['name', 'Name', 'text'], ['letter', 'Letter', 'text'], ['kind', 'Kind', 'kind'], ['hp', 'HP', 'number'],
+  ['attackDice', 'Attack d6', 'number'], ['rerollLowest', 'Reroll lowest', 'check'], ['attackModifier', 'Attack +/−', 'number'],
+  ['destroysOnHit', 'Hit destroys', 'check'], ['defenseDice', 'Defense d6', 'number'], ['move', 'Moves', 'number'],
+  ['costAttacker', 'Attacker BP', 'number'], ['costDefender', 'Defender BP', 'number']];
+const NUM_MIN = { hp: 1, attackDice: 1, defenseDice: 1, move: 1, attackModifier: -20, costAttacker: 0, costDefender: 0 };
+
+function unitRows() {
+  return settings.file.units.map((u, i) => `<tr>
+    <td class="c"><input type="checkbox" data-u="${i}" data-f="inGame" ${u.inGame !== false ? 'checked' : ''} aria-label="Use ${esc(u.name)}"></td>
+    ${UNIT_COLS.map(([f, , type]) => {
+      if (type === 'kind') return `<td><select data-u="${i}" data-f="kind">${['troop', 'glider', 'turret'].map(k => `<option value="${k}" ${u.kind === k ? 'selected' : ''}>${KIND_NAMES[k]}</option>`).join('')}</select></td>`;
+      if (type === 'check') return `<td class="c"><input type="checkbox" data-u="${i}" data-f="${f}" ${u[f] ? 'checked' : ''}></td>`;
+      const off = u.kind === 'turret' && ['hp', 'defenseDice', 'move', 'costAttacker'].includes(f);
+      return `<td><input type="${type}" data-u="${i}" data-f="${f}" value="${off ? '' : esc(u[f] ?? '')}" ${off ? 'disabled placeholder="–"' : ''} ${type === 'number' ? `min="${NUM_MIN[f] ?? 0}"` : f === 'letter' ? 'maxlength="1"' : 'maxlength="24"'} class="${f}"></td>`;
+    }).join('')}
+    <td><button class="btn small" data-del="${i}" aria-label="Remove ${esc(u.name)}">Remove</button></td></tr>`).join('');
+}
+
+function menuProblem() {
+  const cfg = makeConfig();
+  const ts = RB.typesFor(cfg, 'A').filter(t => t.kind === 'troop');
+  if (!ts.length) return 'The Attacker needs a troop type with an Attacker cost above 0, or it can never reach Ring 1.';
+  if (Math.min(...ts.map(t => t.cost.A)) > cfg.budgets.A) return "The Attacker's budget can't afford a troop.";
+  return '';
+}
+
+function settingsText() {
+  const f = settings.file, q = v => JSON.stringify(v), r = f.rules, d = Object.assign({ orange: 3, yellow: 2, green: 1 }, r.dropRounds || {});
+  const pad = (v, n) => (String(v) + ',').padEnd(n);
+  const units = f.units.map(u => `    { name: ${pad(q(String(u.name)), 20)} letter: ${q(String(u.letter || '').slice(0, 1))}, kind: ${pad(q(u.kind || 'troop'), 9)} hp: ${pad(+u.hp || 0, 3)} attackDice: ${+u.attackDice || 1}, rerollLowest: ${pad(!!u.rerollLowest, 6)} attackModifier: ${pad(+u.attackModifier || 0, 3)} destroysOnHit: ${pad(!!u.destroysOnHit, 6)} defenseDice: ${+u.defenseDice || 0}, move: ${+u.move || 0}, costAttacker: ${pad(+u.costAttacker || 0, 3)} costDefender: ${pad(+u.costDefender || 0, 3)} inGame: ${u.inGame !== false} },`).join('\n');
+  return `window.RINGBOARD_CONFIG = {
+  units: [
+${units}
+  ],
+
+  budgets: { attacker: ${+f.budgets.attacker}, defender: ${+f.budgets.defender} },   // BP for each deployment
+
+  rules: {
+    strategyShifts: ${+r.strategyShifts},    // extra deployments per player; the Attacker must use all of them
+    flankBonus: ${+r.flankBonus},        // each troop adds this for every OTHER troop attacking the same target
+    recoil: ${+r.recoil},            // HP a troop loses every time it attacks, hit or miss
+    roundsToHold: ${+r.roundsToHold},      // rounds in a row the Attacker must hold Ring 1 to win
+    roundCap: ${+r.roundCap},         // the Defender wins if the game reaches this round
+    holdRule: ${q(r.holdRule)},      // "any" = any attacking troop on Ring 1; "control" = and no defenders there
+    holdResets: ${!!r.holdResets},   // false = a round with nobody on Ring 1 pauses the count; true = it resets to 0
+    dropRounds: { orange: ${+d.orange}, yellow: ${+d.yellow}, green: ${+d.green} },   // rounds a drop takes from each ring
+  },
+};`;
+}
+
+function showSettingsText() {
+  const m = $('#exportBox');
+  m.querySelector('.dialog').innerHTML = `<h2>Settings text</h2>
+    <p class="lede">To make these settings permanent, or to send them to someone: open RingBoard.html in Notepad, find the line that starts with
+      <b>window.RINGBOARD_CONFIG</b>, and replace everything from there down to the matching <b>};</b> with this text. Save the file.</p>
+    <textarea id="exportText" spellcheck="false" readonly>${esc(settingsText())}</textarea>
+    <div class="actions"><span id="copyMsg" class="hint" style="margin:0 auto 0 0"></span><button class="btn" data-close>Close</button><button class="btn primary" id="copyText">Copy text</button></div>`;
+  m.classList.add('open');
+  const ta = $('#exportText'); ta.focus(); ta.select();
+  m.querySelector('[data-close]').onclick = () => m.classList.remove('open');
+  $('#copyText').onclick = async () => {
+    ta.select();
+    let ok = false;
+    try { await navigator.clipboard.writeText(ta.value); ok = true; } catch (e) { try { ok = document.execCommand('copy'); } catch (e2) { ok = false; } }
+    $('#copyMsg').textContent = ok ? 'Copied.' : 'Copy blocked by the browser. The text is selected; press Ctrl+C.';
+  };
+}
+
+function openMenu() {
+  S.token++; S.busy = false;
+  closeModals();
+  const m = $('#menu'), f = settings.file, r = f.rules;
+  r.dropRounds = Object.assign({ orange: 3, yellow: 2, green: 1 }, r.dropRounds || {});
+  const field = (path, label, extra) => { let v = f; path.split('.').forEach(k => { v = v[k]; }); return `<label>${label}<input type="number" data-p="${path}" value="${v}" ${extra || ''}></label>`; };
+  const changed = settings.base === FILE_PRINT && JSON.stringify(settings.file) !== FILE_PRINT;
+  m.querySelector('.dialog').innerHTML = `
+    <h2>Ring-Board</h2>
+    <p class="lede">An air assault on a ring-shaped board. Both sides plan deployments in secret a round ahead. The Attacker parachutes troops from the upper layer and wins by holding the red center ring at the end of ${r.roundsToHold} round${+r.roundsToHold === 1 ? '' : 's'}.
+      The Defender wins by destroying every attacker after the Attacker has used its Strategy Shifts, or by lasting ${r.roundCap} rounds.</p>
+    <div class="modes">${Object.entries(MODES).map(([k, v]) => `<button class="mode${settings.mode === k ? ' sel' : ''}" data-mode="${k}"><b>${v.label}</b><span>${v.desc}</span></button>`).join('')}</div>
+    <h3>Forces</h3>
+    <div class="fields">
+      ${field('budgets.attacker', 'Attacker BP per deployment', 'min="1"')}
+      ${field('budgets.defender', 'Defender BP per deployment', 'min="1"')}
+      ${field('rules.strategyShifts', 'Strategy Shifts per player', 'min="0" max="9"')}
+      <label>Defender AI<select data-k="defPolicy">
+        <option value="garrison" ${settings.defPolicy === 'garrison' ? 'selected' : ''}>Garrison: holds Ring 1 and Ring 2 chokepoints</option>
+        <option value="naive" ${settings.defPolicy === 'naive' ? 'selected' : ''}>Chase: goes after every attacker</option></select></label>
+      <label>AI speed<select data-k="speed">${Object.keys(SPEEDS).map(k => `<option ${settings.speed === k ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
+    </div>
+    <details id="unitsBox" ${S.unitsOpen ? 'open' : ''}><summary>Units: ${f.units.filter(u => u.inGame !== false).map(u => esc(u.name)).join(', ') || 'none'}</summary>
+      <p class="hint" style="margin-top:10px">Kind sets where a unit fights: troops on the ground (Attacker troops start in the air and drop), gliders in the air only, turrets on the ground firing up. A cost of 0 means that side can't buy it. Dice are d6s, and "Attack +/−" is added to the attack total.</p>
+      <div class="unitTable"><table><thead><tr><th>In play</th>${UNIT_COLS.map(c => `<th>${c[1]}</th>`).join('')}<th></th></tr></thead>
+        <tbody>${unitRows()}</tbody></table></div>
+      <div class="row" style="margin-top:10px"><button class="btn small" id="addUnit">Add unit</button></div>
+    </details>
+    <details id="rulesBox" ${S.rulesOpen ? 'open' : ''}><summary>Rule tweaks</summary><div class="fields">
+      ${field('rules.flankBonus', 'Flank bonus per other troop', 'min="0"')}
+      ${field('rules.recoil', 'Recoil damage per troop attack', 'min="0"')}
+      ${field('rules.roundsToHold', 'Rounds to hold Ring 1', 'min="1"')}
+      ${field('rules.roundCap', 'Round cap', 'min="1"')}
+      ${field('rules.dropRounds.orange', 'Drop time from orange (rounds)', 'min="1" max="9"')}
+      ${field('rules.dropRounds.yellow', 'Drop time from yellow (rounds)', 'min="1" max="9"')}
+      ${field('rules.dropRounds.green', 'Drop time from green (rounds)', 'min="1" max="9"')}
+      <label>What counts as holding Ring 1<select data-p="rules.holdRule">
+        <option value="any" ${r.holdRule === 'any' ? 'selected' : ''}>Any attacking troop on Ring 1</option>
+        <option value="control" ${r.holdRule === 'control' ? 'selected' : ''}>Attacking troops on Ring 1, no defenders there</option></select></label>
+      <label>A round ending with nobody on Ring 1<select data-p="rules.holdResets" data-bool="1">
+        <option value="false" ${!r.holdResets ? 'selected' : ''}>Pauses the hold count</option>
+        <option value="true" ${r.holdResets ? 'selected' : ''}>Resets the hold count to 0</option></select></label>
+    </div></details>
+    <div class="row" style="margin-top:14px">
+      <button class="btn small" id="exportBtn">Get settings text</button>
+      <button class="btn small" id="resetSettings" ${changed ? '' : 'disabled'}>Reset to the file's settings</button>
+      ${changed ? '<span class="hint" style="margin:0">You have changes that aren\'t saved in the file yet.</span>' : ''}
+    </div>
+    ${window.RINGBOARD_CONFIG_ERROR ? `<p class="hint" style="color:var(--hit);margin:12px 0 0">The settings block at the top of RingBoard.html has a mistake, so the built-in settings are being used instead. ${esc(window.RINGBOARD_CONFIG_ERROR)}. Check for a missing comma or quote mark near that line.</p>` : ''}
+    <p class="hint" id="menuProblem" style="color:var(--hit);margin:12px 0 0">${menuProblem()}</p>
+    <div class="actions">${S.stage !== 'menu' ? '<button class="btn" id="cancelMenu">Back to game</button>' : ''}<button class="btn" id="openRules2">How to play</button><button class="btn primary" id="startBtn">Start game</button></div>`;
+  m.classList.add('open');
+  const reopen = () => { S.unitsOpen = $('#unitsBox').open; S.rulesOpen = $('#rulesBox').open; saveSettings(); const y = m.querySelector('.dialog').scrollTop; openMenu(); m.querySelector('.dialog').scrollTop = y; };
+  const quiet = () => { saveSettings(); const pr = menuProblem(); $('#menuProblem').textContent = pr; $('#startBtn').disabled = !!pr; };
+  m.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { settings.mode = b.dataset.mode; m.querySelectorAll('[data-mode]').forEach(x => x.classList.toggle('sel', x === b)); saveSettings(); });
+  m.querySelectorAll('[data-k]').forEach(inp => inp.onchange = () => { settings[inp.dataset.k] = inp.value; saveSettings(); });
+  m.querySelectorAll('[data-p]').forEach(inp => inp.onchange = () => {
+    const ks = inp.dataset.p.split('.'); let o = settings.file; ks.slice(0, -1).forEach(k => { o = o[k]; });
+    o[ks[ks.length - 1]] = inp.type === 'number' ? Math.max(+inp.min || 0, Math.round(+inp.value) || 0) : inp.dataset.bool ? inp.value === 'true' : inp.value;
+    reopen();
+  });
+  m.querySelectorAll('[data-u]').forEach(inp => inp.onchange = () => {
+    const u = settings.file.units[+inp.dataset.u], fld = inp.dataset.f;
+    if (inp.type === 'checkbox') u[fld] = inp.checked;
+    else if (inp.type === 'number') u[fld] = Math.max(NUM_MIN[fld] ?? 0, Math.round(+inp.value) || 0);
+    else if (fld === 'kind') u.kind = inp.value;
+    else u[fld] = fld === 'letter' ? inp.value.slice(0, 1).toUpperCase() : inp.value.trim() || 'Unit';
+    if (fld === 'name' && !u.letter) u.letter = u.name[0].toUpperCase();
+    if (['name', 'inGame', 'kind'].includes(fld)) reopen(); else { if (inp.type !== 'checkbox') inp.value = u[fld]; quiet(); }
+  });
+  m.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { settings.file.units.splice(+b.dataset.del, 1); reopen(); });
+  $('#addUnit').onclick = () => {
+    settings.file.units.push({ name: 'New unit', letter: 'N', kind: 'troop', hp: 8, attackDice: 2, rerollLowest: false, attackModifier: 0, destroysOnHit: false, defenseDice: 2, move: 1, costAttacker: 5, costDefender: 5, inGame: true });
+    reopen();
+    const names = m.querySelectorAll('input.name'); names[names.length - 1].select();
+  };
+  $('#exportBtn').onclick = showSettingsText;
+  $('#resetSettings').onclick = () => { settings = freshSettings({ mode: settings.mode, defPolicy: settings.defPolicy, speed: settings.speed }); reopen(); };
+  $('#startBtn').disabled = !!menuProblem();
+  $('#startBtn').onclick = () => { if (menuProblem()) return; saveSettings(); startGame(); };
+  $('#openRules2').onclick = () => $('#rules').classList.add('open');
+  const c = $('#cancelMenu');
+  if (c) c.onclick = () => {
+    closeModals();
+    if (S.g.winner) showGameOver();
+    else if (S.stage === 'play' && !S.humans[S.g.phase]) { S.busy = false; nextTurn(); }
+    else { S.busy = false; render(); }
+  };
+}
+
+function showGameOver() {
+  const g = S.g, w = g.winner;
+  S.stage = 'over'; render();
+  const you = S.humans[w] && !S.humans[RB.other(w)] ? 'You win' : S.humans[RB.other(w)] && !S.humans[w] ? 'You lose' : `${SIDE[w]} wins`;
+  const rate = s => g.stats.attacks[s] ? Math.round(100 * g.stats.hits[s] / g.stats.attacks[s]) + '%' : '–';
+  $('#over .dialog').innerHTML = `
+    <h2 class="winner" style="color:var(--${w === 'A' ? 'atk' : 'def'})">${you}</h2>
+    <p class="lede">${SIDE[w]} victory in round ${g.round}. ${esc(g.winReason)}</p>
+    <div class="stats"><div></div><div><i class="sw A"></i>Attacker</div><div><i class="sw D"></i>Defender</div>
+      <div>Units left</div><div>${RB.alive(g, 'A').length}</div><div>${RB.alive(g, 'D').length}</div>
+      <div>Strategy Shifts left</div><div>${g.shifts.A}</div><div>${g.shifts.D}</div>
+      <div>Attacks made</div><div>${g.stats.attacks.A}</div><div>${g.stats.attacks.D}</div>
+      <div>Hit rate</div><div>${rate('A')}</div><div>${rate('D')}</div>
+      <div>Kills</div><div>${g.stats.kills.A}</div><div>${g.stats.kills.D}</div></div>
+    <p class="hint" style="margin-top:14px">Drops started: ${g.stats.drops}. Troops landed: ${g.stats.landings}. Shot down in the air: ${g.stats.turretKills}.
+      Turrets overrun: ${g.stats.overruns}. Units crushed by landings: ${g.stats.crushed}. Planned units bumped: ${g.stats.refunded}. Flanked attacks: ${g.stats.flanks}.</p>
+    <div class="actions"><button class="btn" id="viewBoard">View board</button><button class="btn" id="toMenu">Change settings</button><button class="btn primary" id="again">Play again</button></div>`;
+  $('#over').classList.add('open');
+  $('#again').onclick = () => startGame(); $('#toMenu').onclick = openMenu; $('#viewBoard').onclick = closeModals;
+  $('#again').focus();
+}
+
+/* ---------------- boot ---------------- */
+document.addEventListener('keydown', e => {
+  if (document.querySelector('.modal.open')) { if (e.key === 'Escape' && S.g && !['menu', 'setup'].includes(S.stage) && !$('#handoff').classList.contains('open')) closeModals(); return; }
+  if (e.target && /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return;
+  if (e.key === 'Escape') { S.selected = null; render(); }
+  else if (e.key === 'Enter') endPhase();
+  else if ((e.key === 'a' || e.key === 'A') && S.stage === 'play' && S.humans[S.g.phase] && !S.busy) autoOrders();
+  else if (e.key === ' ' && S.stage === 'play' && !S.humans.A && !S.humans.D) { e.preventDefault(); S.paused = !S.paused; renderPanel(); }
+});
+$('#newGame').onclick = openMenu;
+$('#rulesBtn').onclick = () => $('#rules').classList.add('open');
+document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => b.closest('.modal').classList.remove('open'));
+
+// website extras: build version, changelog, feedback form
+(function siteExtras() {
+  const build = window.RINGBOARD_BUILD || 'dev';
+  $('#buildVer').textContent = build;
+  document.querySelector('.buildVer2').textContent = build;
+  const fb = $('#feedbackBtn');
+  if (window.FEEDBACK_FORM_URL) {
+    fb.hidden = false;
+    fb.onclick = () => window.open(window.FEEDBACK_FORM_URL.replace('VERSION', encodeURIComponent(build)), '_blank', 'noopener');
+  }
+  const esc = t => t.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  const md = text => {
+    let html = '', inList = false;
+    for (const raw of text.split(/\r?\n/)) {
+      const line = raw.trim();
+      if (/^[-*] /.test(line)) { if (!inList) { html += '<ul>'; inList = true; } html += '<li>' + esc(line.slice(2)) + '</li>'; continue; }
+      if (inList) { html += '</ul>'; inList = false; }
+      if (/^## /.test(line)) html += '<h3>' + esc(line.slice(3)) + '</h3>';
+      else if (line && !/^# /.test(line)) html += '<p>' + esc(line) + '</p>';
+    }
+    return html + (inList ? '</ul>' : '');
+  };
+  $('#changelogBtn').onclick = () => {
+    $('#changelog').classList.add('open');
+    fetch('CHANGELOG.md', { cache: 'no-store' }).then(r => r.ok ? r.text() : Promise.reject())
+      .then(t => { $('#changelogBody').innerHTML = md(t); })
+      .catch(() => { $('#changelogBody').innerHTML = '<p class="hint">The changelog is only available on the website version.</p>'; });
+  };
+})();
+
+// show the empty board behind the start screen
+S.g = RB.newGame(makeConfig()); drawBoard();
+openMenu();
+window.__RB_STATE = S;
+})();
+</script>
+</body>
+</html>
