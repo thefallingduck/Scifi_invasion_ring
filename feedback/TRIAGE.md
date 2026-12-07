@@ -3,8 +3,9 @@
 Follow these steps exactly. If anything is unclear or a step fails, stop, change nothing, and report what blocked you.
 
 ## Inputs
-- Responses sheet: the Google Sheet whose ID is `sheet_id` in `feedback/processed.json`. Read it with the Google Drive connector (`read_file_content` on that file ID).
-- Columns (from the Google Form): Timestamp, Build version, What happened / suggestion, Which mode?, Your name.
+- Responses sheet: "Ring game feedback (Responses)", ID `sheet_id` in `feedback/processed.json`, tab `Form Responses 1`. Read it with the Google Sheets connector (`get_values`, range `'Form Responses 1'!A1:Z`). Read-only: never write to the sheet.
+- Columns (from the Google Form, row 1 is the header): Timestamp, General impression, Difficulty, Build version, Mode, Round, Settings. If the header differs, match columns by name, and report that the header changed.
+- Build/Mode/Round/Settings are filled in by the game, so use them to reproduce the player's situation. "CUSTOM settings" means the player changed the defaults.
 - `feedback/processed.json` → `rows_processed`: how many response rows (not counting the header) were already handled.
 
 ## Steps
