@@ -17,8 +17,8 @@ To move to Cloudflare Pages instead (works with a private repo): create a Pages 
 from this repo with build command `sh build.sh` and output directory `dist`.
 
 ## Feedback
-`FEEDBACK_FORM_URL` in `index.html` holds a Google Form pre-filled link with the word
-`VERSION` in the build field; the page swaps in the real build when the Feedback button is clicked.
+`FEEDBACK_FORM_URL` in `index.html` holds a Google Form pre-filled link with the placeholders
+`VERSION`, `MODE`, `ROUND` and `SETTINGS`; the page swaps in the real values when Feedback is clicked.
 
 ## Feedback loop
 A daily scheduled Claude task reads new form responses and follows `feedback/TRIAGE.md`.

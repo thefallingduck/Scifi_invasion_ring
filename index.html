@@ -66,12 +66,12 @@ window.RINGBOARD_CONFIG = {
 /* =========================================================================
    WEBSITE SETTINGS (not game rules)
    FEEDBACK_FORM_URL: paste the Google Form "Get pre-filled link" URL here,
-   made with the word VERSION typed into the "Build version" question.
-   The page swaps VERSION for the real build when someone clicks Feedback.
+   made with the words VERSION, MODE, ROUND and SETTINGS typed into those
+   questions. The page swaps in the real values when someone clicks Feedback.
    Leave it "" to hide the Feedback button.
    RINGBOARD_BUILD is filled in automatically by build.sh on every deploy.
    ========================================================================= */
-window.FEEDBACK_FORM_URL = "";
+window.FEEDBACK_FORM_URL = "https://docs.google.com/forms/d/e/1FAIpQLSdzstciBHr209M8fHPu73F4K4WAe0pdgJ7s3vdPVH_oTGC0Qw/viewform?usp=pp_url&entry.1784849615=VERSION&entry.745390596=MODE&entry.433787346=ROUND&entry.935142746=SETTINGS";
 window.RINGBOARD_BUILD = "dev (local file)";
 </script>
 <style>:root {
@@ -1968,7 +1968,22 @@ document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => b.close
   const fb = $('#feedbackBtn');
   if (window.FEEDBACK_FORM_URL) {
     fb.hidden = false;
-    fb.onclick = () => window.open(window.FEEDBACK_FORM_URL.replace('VERSION', encodeURIComponent(build)), '_blank', 'noopener');
+    // Fills the form's placeholders (VERSION, MODE, ROUND, SETTINGS) from the current game.
+    const feedbackValues = () => {
+      const g = S.g, f = settings.file, r = f.rules;
+      const mode = (MODES[settings.mode] || {}).label || settings.mode;
+      let round = 'Not started';
+      if (g && S.stage !== 'menu') round = g.winner ? `Game over in round ${g.round}: ${g.winner === 'A' ? 'Attacker' : 'Defender'} won` : `Round ${g.round}, ${g.phase === 'A' ? 'Attacker' : 'Defender'} phase`;
+      const units = f.units.filter(u => u.inGame !== false).map(u => `${u.name} ${[u.costAttacker ? 'A' + u.costAttacker : '', u.costDefender ? 'D' + u.costDefender : ''].filter(Boolean).join('/')}BP${u.hp ? ' hp' + u.hp : ''}`).join('; ');
+      const custom = JSON.stringify(f) !== FILE_PRINT ? 'CUSTOM settings. ' : '';
+      const set = `${custom}BP A${f.budgets.attacker}/D${f.budgets.defender}, shifts ${r.strategyShifts}, flank ${r.flankBonus}, recoil ${r.recoil}, hold ${r.roundsToHold}, cap ${r.roundCap}, Defender AI ${settings.defPolicy}. Units: ${units}`;
+      return { VERSION: build, MODE: mode, ROUND: round, SETTINGS: set };
+    };
+    fb.onclick = () => {
+      const v = feedbackValues();
+      const url = window.FEEDBACK_FORM_URL.replace(/=(VERSION|MODE|ROUND|SETTINGS)(?=&|$)/g, (m, k) => '=' + encodeURIComponent(v[k]));
+      window.open(url, '_blank', 'noopener');
+    };
   }
   const esc = t => t.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
   const md = text => {
